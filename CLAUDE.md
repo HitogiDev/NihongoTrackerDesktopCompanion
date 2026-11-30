@@ -1106,6 +1106,19 @@ equivocarse:
   (「え…」“啊……”): `drop_glued_chinese` se queda desde la frase del primer kana
   hasta el cierre de la del último, y quita lo de los lados si es chino. Un
   “…” pegado a un 「…」 basta; si no, hace falta una marca o 10+ kanji.
+  Además, en un tramo sin kana basta un carácter que **Shift-JIS no pueda
+  escribir** (`is_foreign_han`: chino simplificado, 啪, 咚…; salvo
+  `JAPANESE_OUTSIDE_SHIFT_JIS`, 剝 頰 𠮟…), también entre dos frases japonesas
+  o tras la última 、. Lo escrito solo con kanji comunes se reconoce por
+  `CHINESE_WORDS` (上午, 然后…) o por la forma: tras un 。 japonés, un tramo sin
+  kana ni corchetes que cierra como frase propia (`is_mirrored_translation`;
+  las codas japonesas como 了解 están en `JAPANESE_CODAS`). Una línea china
+  conserva la frase japonesa corta que la encabece (夜。晚上。). Para medir un
+  volcado real: el test `#[ignore]` `dumps_a_filtered_sample`
+  (`NTDC_FILTER_SAMPLE`, `NTDC_FILTER_OUT`); no guardes el volcado en el repo.
+- Los códigos de motor que el hook arrastra (`$d`, `$w`, `$n` = salto de línea,
+  con sus `＿`) se quitan siempre en `text_filters::normalize`, con o sin el
+  filtro de chino. Un `$` seguido de una palabra o un número se queda.
 - `src/screens/Texthooker.tsx` es un port de `HookerScreen.tsx` de la web: mismo
   layout, mismas clases (`th-root`, `th-topbar`, `th-line-item`…), mismas
   opciones de fuente y tema, mismo cronómetro anclado a reloj de pared. Si

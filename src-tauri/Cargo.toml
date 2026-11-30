@@ -44,6 +44,7 @@ sysinfo = "0.32"
 arboard = { version = "3", features = ["wayland-data-control"] }
 regex = "1"
 fancy-regex = "0.19.2"
+encoding_rs = "0.8"
 once_cell = "1"
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
