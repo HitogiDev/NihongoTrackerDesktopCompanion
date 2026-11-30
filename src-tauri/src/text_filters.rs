@@ -81,6 +81,8 @@ pub fn apply(settings: &NativeHookTextFilters, text: &str) -> Result<String, Fil
 }
 
 pub fn normalize(text: &str, reduce_repetitions: bool, filters: Option<&NativeHookTextFilters>) -> Result<String, FilterError> {
+    let text = strip_engine_codes(text);
+    let text = text.as_str();
     let text = if reduce_repetitions {
         match REPETITIONS.try_replacen(text, 0, replace_repeated_phrase) {
             Ok(text) => text.into_owned(),
@@ -130,6 +132,19 @@ fn is_han(c: char) -> bool {
     matches!(c, '\u{4E00}'..='\u{9FFF}' | '\u{3400}'..='\u{4DBF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{2FFFF}')
 }
 
+/// Jōyō and common name kanji that Shift-JIS lacks (they arrived with JIS X 0213).
+const JAPANESE_OUTSIDE_SHIFT_JIS: &[char] = &['𠮟', '𠮷', '剝', '頰', '塡'];
+
+/// A Han character that Shift-JIS (CP932) cannot write: simplified Chinese
+/// (满, 开, 车…) or something only Chinese uses (啪, 咚). A Japanese game
+/// practically never shows one, so a kana-free piece with one is Chinese however
+/// short it is. It proves nothing about a piece that has kana.
+fn is_foreign_han(c: char) -> bool {
+    is_han(c)
+        && !JAPANESE_OUTSIDE_SHIFT_JIS.contains(&c)
+        && encoding_rs::SHIFT_JIS.encode(c.encode_utf8(&mut [0; 4])).2
+}
+
 /// Whether a line of hooked text is Chinese rather than Japanese.
 ///
 /// Japanese prose always has kana, so a line with any kana is Japanese. Without
@@ -139,6 +154,9 @@ fn is_han(c: char) -> bool {
 pub fn is_chinese(line: &str) -> bool {
     if line.chars().any(is_kana) {
         return false;
+    }
+    if line.chars().any(is_foreign_han) {
+        return true;
     }
     let han = line.chars().filter(|c| is_han(*c)).count();
     if han < 4 {
@@ -154,7 +172,7 @@ pub fn is_chinese(line: &str) -> bool {
 /// a trailing name or 了解 stays.
 fn glued_chinese(part: &str, quoted: bool) -> bool {
     let han = part.chars().filter(|c| is_han(*c)).count();
-    han > 0 && (quoted || han >= 10 || part.chars().any(|c| CHINESE_MARKERS.contains(&c) && c != '“' && c != '”'))
+    part.chars().any(is_foreign_han) || CHINESE_WORDS.iter().any(|word| part.contains(word)) || han > 0 && (quoted || han >= 10 || part.chars().any(|c| CHINESE_MARKERS.contains(&c) && c != '“' && c != '”'))
 }
 
 /// Cuts a Chinese translation off a line that also carries the Japanese
@@ -176,7 +194,13 @@ fn drop_glued_chinese(line: &str) -> String {
     };
     let begin = line[..first].rfind(SENTENCE_END).map_or(0, |i| i + line[i..].chars().next().map_or(0, char::len_utf8));
 
-    let japanese = &line[begin..end];
+    // A translation can also sit between two Japanese sentences (す…唰……伸ばした):
+    // there only a character Japanese cannot write is proof enough.
+    let japanese: String = line[begin..end]
+        .split_inclusive(SENTENCE_END)
+        .filter(|sentence| sentence.chars().any(is_kana) || !sentence.chars().any(is_foreign_han))
+        .collect();
+    let japanese = japanese.as_str();
     let (before, after) = (&line[..begin], &line[end..]);
     let mut kept = String::new();
     let before_quoted = before.trim_end().ends_with('”') && japanese.starts_with(['「', '『']);
@@ -185,10 +209,98 @@ fn drop_glued_chinese(line: &str) -> String {
     }
     kept.push_str(japanese);
     let after_quoted = after.trim_start().starts_with('“') && japanese.ends_with(['」', '』']);
-    if !glued_chinese(after, after_quoted) {
+    if !glued_chinese(after, after_quoted) && !is_mirrored_translation(japanese, after) {
         kept.push_str(after);
     }
     kept.trim().to_owned()
+}
+
+/// Engine control codes a hook leaks along with the text (Key's `$d`, `$w` and
+/// `$n`), with the full-width underscores that indent the line after one.
+static ENGINE_CODES: Lazy<Regex> = Lazy::new(||
+    Regex::new(r"\$[a-z](?-u:\b)＿*").expect("The built-in engine code pattern is valid"));
+
+/// `$n` is a line break; the other codes only tell the engine to wait or pause.
+/// A `$` followed by a word or a number (`$abc`, `$5`) is text and stays.
+fn strip_engine_codes(text: &str) -> String {
+    ENGINE_CODES.replace_all(text, |code: &regex::Captures| {
+        if code[0].starts_with("$n") { "\n" } else { "" }
+    }).into_owned()
+}
+
+/// Chinese words written only with kanji Japanese also has, so neither a marker
+/// nor Shift-JIS gives them away. Dates and times in dual-language scripts.
+const CHINESE_WORDS: &[&str] = &["上午", "明天", "第二天", "星期", "尽管", "然后", "吐槽", "好有"];
+
+/// Kana-free sentences that really do follow a Japanese one on the same line.
+const JAPANESE_CODAS: &[&str] = &["了解", "以上", "完", "終", "合掌", "無理", "却下", "残念", "感謝", "完了", "終了"];
+
+/// A dual-language script mirrors each sentence: 夜が明けた。天亮了。 The
+/// translation can be made only of kanji Japanese has too, so here the shape
+/// is the proof: after a Japanese 。 comes a stretch without kana or brackets
+/// that closes like a sentence of its own.
+fn is_mirrored_translation(japanese: &str, after: &str) -> bool {
+    let after = after.trim();
+    let words: String = after.chars().filter(|c| c.is_alphanumeric()).collect();
+    japanese.trim_end_matches(['…', '‥']).ends_with('。')
+        && after.ends_with(['。', '…'])
+        && !after.contains(['「', '」', '『', '』', '（', '）', '【', '】'])
+        && words.chars().any(is_han)
+        && !JAPANESE_CODAS.contains(&words.as_str())
+}
+
+/// Cuts the translation that announces itself on a line without kana, however
+/// short: a “…” right against a 「…」 (「風？」“风？”), or a sentence with a word
+/// only Chinese uses (午前中。上午。).
+fn cut_obvious_translation(line: &str) -> &str {
+    for pair in ["」“", "』“", "』‘", "」‘"] {
+        if let Some(at) = line.find(pair) {
+            let (kept, translation) = line.split_at(at + pair.len() - pair.chars().last().map_or(0, char::len_utf8));
+            if !translation.chars().any(is_kana) {
+                return kept;
+            }
+        }
+    }
+    if line.chars().any(is_kana) {
+        return line;
+    }
+    let mut end = 0;
+    for sentence in line.split_inclusive(SENTENCE_END) {
+        if CHINESE_WORDS.iter().any(|word| sentence.contains(word)) {
+            return &line[..end];
+        }
+        end += sentence.len();
+    }
+    line
+}
+
+/// A translation glued after a comma, with no sentence end in between
+/// (としても、即使…飞翔……): what follows the last kana's 、 goes when it has a
+/// character Japanese cannot write.
+fn cut_after_comma(line: &str) -> &str {
+    let Some(last) = line.rfind(is_kana) else { return line };
+    let Some(comma) = line[last..].find('、') else { return line };
+    let (kept, tail) = line.split_at(last + comma + '、'.len_utf8());
+    // A sentence of its own is judged as one by the caller.
+    let first_sentence = tail.split_inclusive(SENTENCE_END).next().unwrap_or("");
+    if first_sentence.chars().any(is_foreign_han) { kept } else { line }
+}
+
+/// What survives of a line without kana that reads as Chinese. Short Japanese
+/// can still lead it, with its translation glued after (夜。晚上。): the opening
+/// sentences stay when nothing in them is Chinese and what follows has a
+/// character Japanese cannot write.
+fn japanese_lead(line: &str) -> &str {
+    let mut end = 0;
+    for sentence in line.split_inclusive(SENTENCE_END) {
+        if sentence.chars().any(|c| is_foreign_han(c) || CHINESE_MARKERS.contains(&c)) {
+            break;
+        }
+        end += sentence.len();
+    }
+    let (lead, rest) = line.split_at(end);
+    let complete = lead.ends_with(['。', '」', '』']);
+    if complete && rest.chars().any(is_foreign_han) { lead } else { "" }
 }
 
 /// Drops the Chinese of a hook that sends a translation next to the original
@@ -198,8 +310,8 @@ fn drop_glued_chinese(line: &str) -> String {
 pub fn drop_chinese(text: &str) -> String {
     text.lines()
         .map(str::trim)
-        .filter(|line| !is_chinese(line))
-        .map(drop_glued_chinese)
+        .map(|line| cut_after_comma(cut_obvious_translation(line)))
+        .map(|line| if is_chinese(line) { japanese_lead(line).to_owned() } else { drop_glued_chinese(line) })
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join("\n")
@@ -283,6 +395,73 @@ mod tests {
         ] {
             assert_eq!(drop_chinese(japanese), japanese, "{japanese}");
         }
+    }
+
+    #[test]
+    fn simplified_chinese_without_markers_is_still_cut_off() {
+        for (input, expected) in [
+            ("食卓には三つの椅子。餐桌旁放着三把椅子。", "食卓には三つの椅子。"),
+            ("嬉しかった。我好开心。", "嬉しかった。"),
+            ("ぽかっ。砰。", "ぽかっ。"),
+            ("夜。晚上。", "夜。"),
+            ("きゅ…嗖……服の袖が、何かを訴えるように握られた。", "きゅ……服の袖が、何かを訴えるように握られた。"),
+            ("『美凪』と『みちる』‘美凪’和‘小满’。", "『美凪』と『みちる』"),
+        ] {
+            assert_eq!(drop_chinese(input), expected, "{input}");
+        }
+        // Kanji that Shift-JIS lacks but Japanese uses.
+        for japanese in ["𠮷野家", "剝奪", "𠮟責"] {
+            assert_eq!(drop_chinese(japanese), japanese, "{japanese}");
+        }
+    }
+
+    #[test]
+    fn short_translations_and_ones_after_a_comma_are_cut_off() {
+        for (input, expected) in [
+            ("「風？」“风？”", "「風？」"),
+            ("「…夢？」“梦？”", "「…夢？」"),
+            ("「……私…」“……我。”", "「……私…」"),
+            ("「…国崎さん…私…」“国崎……我……”", "「…国崎さん…私…」"),
+            ("夜が明けた。天亮了。", "夜が明けた。"),
+            ("…海を見ていた。……我看着大海。", "…海を見ていた。……"),
+            ("そんなある日。有一天。", "そんなある日。"),
+            ("たとえわかっていても…。即使心里明白……", "たとえわかっていても…。"),
+            ("寂しいけれど…尽管寂寞……", "寂しいけれど…"),
+            ("午前中。上午。", "午前中。"),
+            ("翌朝。第二天早上。", "翌朝。"),
+            ("明日…。明天……", "明日…。"),
+            ("8月7日（月）August 7th (Mon)8月7日（星期一）", "8月7日（月）August 7th (Mon)"),
+            ("それが、たとえ悲しい名前だとしても、即使那会是一个悲伤的名字……", "それが、たとえ悲しい名前だとしても、"),
+            ("朝市なんてどこでやっていたんだと訊くと、我问她哪里有早市，结果――", "朝市なんてどこでやっていたんだと訊くと、"),
+        ] {
+            assert_eq!(drop_chinese(input), expected, "{input}");
+        }
+        for japanese in ["そうだ。以上。", "彼は笑った。国崎往人", "「…国崎さん…私…」", "「行くぞ。出発。」", "そう言うと、国崎往人。", "見えたのは、青空。", "「了解」“魔王”だ。"] {
+            assert_eq!(drop_chinese(japanese), japanese, "{japanese}");
+        }
+    }
+
+    #[test]
+    fn engine_control_codes_are_removed() {
+        for (input, expected) in [
+            ("「…あ…」$d$w「んにゅ」", "「…あ…」「んにゅ」"),
+            ("夢…。$n＿＿幸せな幻想。", "夢…。\n幸せな幻想。"),
+            ("$dそして…　$d", "そして…"),
+            ("学校$n神社$n", "学校\n神社"),
+            ("値段は$5、$abc", "値段は$5、$abc"),
+        ] {
+            assert_eq!(normalize(input, false, None).unwrap(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn dumps_a_filtered_sample() {
+        let path = std::env::var("NTDC_FILTER_SAMPLE").unwrap();
+        let out: Vec<String> = std::fs::read_to_string(&path).unwrap().lines()
+            .map(|l| drop_chinese(&normalize(l, false, None).unwrap()))
+            .filter(|l| !l.is_empty()).collect();
+        std::fs::write(std::env::var("NTDC_FILTER_OUT").unwrap(), out.join("\n")).unwrap();
     }
 
     #[test]
