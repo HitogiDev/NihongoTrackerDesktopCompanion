@@ -62,6 +62,13 @@ rust::Vec<LookupRow> Engine::lookup(rust::Str text, int32_t max_results) const {
       }
     }
 
+    rust::Vec<PitchHit> pitches;
+    for (const auto& entry : result.term.pitches) {
+      for (const auto& pitch : entry.pitches) {
+        pitches.push_back(PitchHit{to_rust(entry.dict_name), pitch.position, to_rust(pitch.pattern)});
+      }
+    }
+
     output.push_back(LookupRow{
         to_rust(result.matched),
         to_rust(result.deinflected),
@@ -74,6 +81,7 @@ rust::Vec<LookupRow> Engine::lookup(rust::Str text, int32_t max_results) const {
         result.term.score,
         std::move(glossaries),
         std::move(frequencies),
+        std::move(pitches),
     });
   }
   return output;

@@ -114,9 +114,11 @@
   },
   "dictionary": {
     "title": "Diccionarios offline",
-    "hint": "Importa uno o varios zips de diccionario de Yomitan. Se guardan en este equipo y las búsquedas funcionan sin conexión.",
+    "hint": "Importa uno o varios zips de Yomitan: definiciones, pitch accent y listas de frecuencia. Se guardan en este equipo y las búsquedas funcionan sin conexión.",
     "import": "Importar diccionarios",
     "progress": "Importando {{current}} de {{total}}: {{file}}",
+    "pitchKind": "Pitch accent · {{count, number}}",
+    "freqKind": "Frecuencia · {{count, number}}",
     "entries": "entradas",
     "none": "Todavía no hay diccionarios importados.",
     "remove": "Eliminar diccionario",

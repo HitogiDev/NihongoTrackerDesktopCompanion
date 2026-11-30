@@ -32,7 +32,11 @@ export function DictionariesSection() {
                 <BookOpen className="w-4 h-4 text-base-content/50 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{dictionary.title}</span>
-                  <span className="block text-xs text-base-content/50">{dictionary.termCount.toLocaleString()} {t('dictionary.entries')}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-base-content/50">
+                    {dictionary.termCount > 0 ? <span>{dictionary.termCount.toLocaleString()} {t('dictionary.entries')}</span> : null}
+                    {dictionary.pitchCount > 0 ? <span className="badge badge-soft badge-primary badge-sm">{t('dictionary.pitchKind', { count: dictionary.pitchCount })}</span> : null}
+                    {dictionary.freqCount > 0 ? <span className="badge badge-soft badge-info badge-sm">{t('dictionary.freqKind', { count: dictionary.freqCount })}</span> : null}
+                  </span>
                 </span>
                 <Button
                   size="xs"

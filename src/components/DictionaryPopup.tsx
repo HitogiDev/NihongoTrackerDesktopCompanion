@@ -6,6 +6,8 @@ import { StructuredContent, type Glossary, type LookupRequest } from '@nihongotr
 import { Button } from './ui/Button';
 import type { DictionaryEntry } from '../lib/types';
 import type { DictionaryFrequency } from '../lib/bindings/DictionaryFrequency';
+import type { DictionaryPitch } from '../lib/bindings/DictionaryPitch';
+import { pitchShape } from '../lib/pitch';
 import { ipc } from '../lib/ipc';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Grip } from 'lucide-react';
@@ -48,6 +50,18 @@ function groupFrequencies(group: TermGroup): DictionaryFrequency[] {
   return result;
 }
 
+function groupPitches(group: TermGroup): DictionaryPitch[] {
+  const seen = new Set<string>();
+  return group.entries
+    .flatMap((entry) => entry.pitches)
+    .filter((pitch) => {
+      const key = `${pitch.position}\u0000${pitch.pattern}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 function isPlainText(entry: DictionaryEntry): boolean {
   return entry.glossaries.every(
     (glossary) => typeof glossary === 'string' || (Array.isArray(glossary) && glossary.every((item) => typeof item === 'string')),
@@ -60,6 +74,30 @@ function isPlainText(entry: DictionaryEntry): boolean {
 function quietTags(entry: DictionaryEntry): string[] {
   if (!isPlainText(entry)) return [];
   return [...new Set(entry.tags.split(/\s+/).filter((tag) => tag && !NOISE_TAG.test(tag)))];
+}
+
+// The reading with a line over its high morae and a hook where the pitch falls.
+function PitchAccent({ reading, pitch }: { reading: string; pitch: DictionaryPitch }) {
+  const shape = pitchShape(reading, pitch.position, pitch.pattern);
+  return (
+    <span className="inline-flex items-baseline gap-1.5" title={pitch.dictionary}>
+      <span className="inline-flex text-base leading-6" lang="ja">
+        {shape.morae.map((mora, index) => (
+          <span
+            key={index}
+            className={[
+              'border-primary px-px',
+              shape.high[index] ? 'border-t-2' : 'border-t-2 border-t-transparent',
+              shape.dropAfter === index ? 'border-r-2' : '',
+            ].join(' ')}
+          >
+            {mora}
+          </span>
+        ))}
+      </span>
+      <span className="rounded-full bg-base-content/10 px-1.5 text-xs font-semibold tabular-nums text-primary">{pitch.position}</span>
+    </span>
+  );
 }
 
 function FrequencyChip({ frequency }: { frequency: DictionaryFrequency }) {
@@ -374,6 +412,7 @@ export function DictionaryPopup({
         <div className="space-y-4">
           {groups.map((group) => {
             const frequencies = groupFrequencies(group);
+            const pitches = groupPitches(group);
             const lead = group.entries[0];
             const showReading = group.reading && group.reading !== group.expression;
             const miningId = group.key;
@@ -404,6 +443,14 @@ export function DictionaryPopup({
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {frequencies.map((frequency, index) => (
                       <FrequencyChip key={`${frequency.dictionary}-${frequency.display}-${index}`} frequency={frequency} />
+                    ))}
+                  </div>
+                ) : null}
+
+                {pitches.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    {pitches.map((pitch, index) => (
+                      <PitchAccent key={`${pitch.dictionary}-${pitch.position}-${index}`} reading={group.reading || group.expression} pitch={pitch} />
                     ))}
                   </div>
                 ) : null}
