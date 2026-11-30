@@ -1,0 +1,168 @@
+{
+  "title": "Stats",
+  "subtitle": "Your public logs on NihongoTracker, from every device.",
+  "refresh": "Refresh",
+  "openWeb": "Open on the web",
+  "loadFailed": "Your stats could not be loaded.",
+  "offline": "Stats need a connection to NihongoTracker.",
+  "stale": "These figures could not be refreshed.",
+  "tabs": {
+    "overview": "Overview",
+    "charts": "Charts"
+  },
+  "range": {
+    "label": "Period",
+    "today": "Today",
+    "week": "This week",
+    "month": "This month",
+    "year": "This year",
+    "total": "All time",
+    "custom": "Custom range",
+    "from": "From",
+    "to": "To"
+  },
+  "types": {
+    "label": "Log types",
+    "all": "All",
+    "count": "{{count}} Type",
+    "count_other": "{{count}} Types"
+  },
+  "groups": {
+    "totals": "Totals",
+    "streaks": "Streaks",
+    "timeBreakdown": "Time Breakdown",
+    "readingMetrics": "Reading Metrics",
+    "chartDistribution": "Distributions",
+    "chartReading": "Reading",
+    "chartProgress": "Progress"
+  },
+  "cards": {
+    "avgReadingSpeed": "Average Reading Speed",
+    "avgReadingSpeedHint": "Based on reading, manga, and visual novels",
+    "balance": "Balance",
+    "balanceHint": "Reading vs. listening ratio",
+    "charsRead": "Characters Read",
+    "currentStreak": "Current Streak",
+    "currentStreakHint": "Consecutive days of immersion activity",
+    "dailyAverage": "Daily Average",
+    "dailyAvgChars": "Daily Avg Characters",
+    "listening": "Listening",
+    "listeningHint": "Anime, video, audio, movies, and TV",
+    "logCount": "Log Count",
+    "longestStreak": "Longest Streak",
+    "longestStreakHint": "Longest streak you have maintained",
+    "pages": "Pages",
+    "reading": "Reading",
+    "readingHint": "Reading, manga, visual novels, and video games",
+    "timeSpent": "Time Spent",
+    "totalXp": "Total XP"
+  },
+  "charts": {
+    "bar": "Bar",
+    "byLog": "By log",
+    "byMediaAverage": "Average by media",
+    "difficultyAxis": "Jiten difficulty (%)",
+    "hours": "Hours",
+    "line": "Line",
+    "metric": "Metric:",
+    "progressTimeline": "Progress Timeline",
+    "readingSpeedByDifficulty": "Reading Speed by Jiten Difficulty",
+    "readingSpeedAxis": "Reading speed (characters/hour)",
+    "readingSpeedOverTime": "Reading Speed Over Time",
+    "timeDistribution": "Time Distribution",
+    "tooltipDifficulty": "Difficulty: {{value}}%",
+    "tooltipLogCount": "{{count}} logs",
+    "tooltipMedia": "Media: {{value}}",
+    "tooltipSpeed": "Speed: {{value}} characters/hour",
+    "unknownMedia": "Unknown media",
+    "view": "View:",
+    "xpDistribution": "XP Distribution",
+    "xpEarned": "XP Earned",
+    "hoursSpent": "Time Spent (hours)",
+    "hoursValue": "{{value}} hours",
+    "weekOf": "Week of {{day}}",
+    "logs": "{{count}} log",
+    "logs_other": "{{count}} logs"
+  },
+  "heatmap": {
+    "label": "Daily activity. Use the arrow keys to move between days.",
+    "less": "Less",
+    "more": "More",
+    "today": "today",
+    "noLogs": "No logs",
+    "day": "{{xp}} XP · {{time}} · {{count}} log",
+    "day_other": "{{xp}} XP · {{time}} · {{count}} logs",
+    "year": "Year",
+    "yearTitle": "Year in days",
+    "yearHint": "Follows the type filter, not the period"
+  },
+  "home": {
+    "title": "Immersion",
+    "scope": "last {{count}} week",
+    "scope_other": "last {{count}} weeks",
+    "more": "All stats",
+    "activeDays": "Active days",
+    "time": "Time",
+    "xp": "XP",
+    "bestDay": "Best day (XP)"
+  },
+  "hints": {
+    "chars": "Characters in {{types}} logs",
+    "charsAll": "Characters across all reading types",
+    "dailyAverage": "{{period}} daily {{types}} immersion average",
+    "dailyAverageAll": "{{period}} daily immersion average",
+    "dailyChars": "{{period}} daily {{types}} reading average",
+    "dailyCharsAll": "{{period}} daily reading average",
+    "logCount": "{{types}} entries",
+    "logCountAll": "Total log entries",
+    "pages": "Total pages read in {{types}} logs",
+    "pagesAll": "Total pages recorded across reading logs",
+    "time": "{{period}} {{types}} immersion time",
+    "timeAll": "{{period}} immersion time",
+    "watchedEpisodes": "Total episodes watched",
+    "watchedMovies": "Total movies watched",
+    "watchedVideos": "Total videos watched",
+    "xp": "{{period}} {{types}} experience",
+    "xpAll": "{{period}} experience gained",
+    "untracked": "{{count}} untracked",
+    "untracked_other": "{{count}} untracked"
+  },
+  "period": {
+    "custom": "Custom",
+    "month": "This month's",
+    "today": "Today's",
+    "total": "All time",
+    "week": "This week's",
+    "year": "This year's"
+  },
+  "units": {
+    "chars": "chars",
+    "charsPerHour": "chars/hr",
+    "days": "days",
+    "hours": "hours"
+  },
+  "episodeLabel": {
+    "episodes": "Episodes",
+    "movies": "Movies",
+    "videos": "Videos"
+  },
+  "typeDescriptor": {
+    "multiple": "selected types"
+  },
+  "immersedOnly": "Immersed days only",
+  "speed": {
+    "empty": "No data available for the selected timeframe."
+  },
+  "stacked": {
+    "noData": "No data available for the selected timeframe."
+  },
+  "local": {
+    "notice": "Offline: these figures come from the copy of {{date}}.",
+    "queued": "Includes {{count}} unsent log, without XP.",
+    "queued_other": "Includes {{count}} unsent logs, without XP.",
+    "badge": "offline copy",
+    "missing": "There is no offline copy yet. It downloads the next time there is a connection.",
+    "enable": "Turn on offline stats to see them without a connection.",
+    "openSettings": "Open Settings"
+  }
+}

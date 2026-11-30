@@ -122,6 +122,7 @@ export const SEARCH_INDEX: { section: SectionId; label: string; hint?: string }[
   { section: 'app', label: 'settings:app.streakReminder' },
   { section: 'app', label: 'settings:app.streakAt', hint: 'settings:app.streakAtHint' },
   { section: 'app', label: 'settings:app.theme' },
+  { section: 'app', label: 'settings:offlineStats.label', hint: 'settings:offlineStats.hint' },
   { section: 'app', label: 'settings:social.share', hint: 'settings:social.shareHint' },
 
   { section: 'backup', label: 'common:update.auto', hint: 'common:update.autoHint' },

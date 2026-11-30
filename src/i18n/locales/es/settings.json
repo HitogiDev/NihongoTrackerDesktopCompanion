@@ -102,8 +102,8 @@
     "minimizeToTray": "Cerrar a la bandeja",
     "notifications": "Notificaciones del sistema",
     "streakReminder": "Avisarme si mi racha está en riesgo",
-    "streakHours": "Avisar {{count}} h antes de medianoche",
-    "streakHoursHint": "La medianoche de tu cuenta, no la de este ordenador.",
+    "streakHours": "Avisar {{count}} h antes de que acabe mi día",
+    "streakHoursHint": "Según la zona horaria y la hora de inicio del día de tu cuenta, no las de este ordenador.",
     "streakAt": "También a una hora fija",
     "streakAtHint": "Vacío = desactivado",
     "theme": "Tema",
@@ -313,5 +313,16 @@
     "afkGeneralNever": "Usar la inactividad general (nunca)",
     "zeroNever": "0 = nunca",
     "zeroAtOnce": "0 = al momento"
+  },
+  "offlineStats": {
+    "title": "Estadísticas",
+    "label": "Estadísticas sin conexión",
+    "hint": "Guarda una copia de tus logs en este equipo. Ocupa espacio en disco.",
+    "copy": "{{count}} log · {{size}} · actualizada {{date}}",
+    "copy_other": "{{count}} logs · {{size}} · actualizada {{date}}",
+    "none": "Aún no hay copia: se descarga cuando haya conexión.",
+    "downloading": "Descargando tus logs…",
+    "update": "Actualizar ahora",
+    "failed": "No se pudo actualizar la copia: {{message}}"
   }
 }

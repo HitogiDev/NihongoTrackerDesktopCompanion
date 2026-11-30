@@ -41,6 +41,7 @@ src-tauri/src/
   texthooker.rs  Cliente WebSocket Textractor/Agent + lector de portapapeles
   api.rs         Cliente REST (x-api-key)
   streak.rs      Aviso de "racha en riesgo": day-keys, ventana y antirruido
+  local_stats.rs Copia local opcional de los logs y las estadísticas sin conexión
   discord.rs     Rich Presence opcional: política de privacidad + hilo de IPC
   i18n.rs        Los pocos textos que muestra Rust (bandeja y notificaciones)
   sync.rs        Outbox con reintentos + push de líneas
@@ -69,7 +70,7 @@ src/
   lib/types.ts   Reexporta bindings/ + lo que Rust pasa sin tipar (respuestas de la API)
   lib/logRules.ts Campos obligatorios por tipo de log, compartidos por todos los formularios
   store/         zustand: settings, tracker, hooker (se alimentan de eventos)
-  screens/       Dashboard, Queue, Library, Manga, Texthooker, Settings, Onboarding
+  screens/       Dashboard, Stats, Queue, Library, Manga, Texthooker, Settings, Onboarding
   components/ui/ Design system copiado de NihongoTracker/Frontend
 ```
 
@@ -157,7 +158,7 @@ Cada webview es un proceso de renderizado, así que solo existen cuando hacen fa
   Seleccionar todo, con `execCommand` para que el campo reciba su `input` y
   Ctrl+Z lo deshaga. Pegar lee el portapapeles por Rust (`clipboard_text`,
   arboard): el webview pediría permiso. Los atajos de la app
-  (Ctrl/⌘+1…7, `,`, `L`, `T`) viven en `Sidebar`.
+  (Ctrl/⌘+1…8, `,`, `L`, `T`) viven en `Sidebar`.
 
 ### Actualizaciones
 
@@ -191,17 +192,74 @@ Cada webview es un proceso de renderizado, así que solo existen cuando hacen fa
 - `tauri-plugin-updater` está fijado a `~2.12`: desde 2.13 exige Tauri 2.12.
 - El repo tiene que ser público: la app descarga las releases sin autenticarse.
 
+### Estadísticas
+
+El heatmap de Actividad (`components/stats/ActivityOverview.tsx`) y la pantalla
+Estadísticas (`screens/Stats.tsx`) salen del mismo endpoint que la web,
+`GET /api/users/:username/stats` (comando `user_stats`). No se manda zona
+horaria ni hora de inicio del día: el servidor usa las de la cuenta y cada log
+llega ya en su día (`localDate`). El cliente solo calcula el "hoy" de la cuenta
+(`todayKey`). Excluye los logs privados, igual que la web.
+
+- La respuesta con `timeRange=total` trae la fecha de cada log, así que el
+  heatmap no pide los logs aparte. Se cachea 5 min (`useUserStats`) y `App` la
+  marca vieja con `outbox://changed`.
+- Lo que se deriva en el cliente es puro y con tests (`lib/stats.ts`). Las
+  cifras que la web también calcula en el cliente (velocidad media, días con
+  inmersión, velocidad por periodo como media de cada log) siguen su fórmula.
+- Las tarjetas del Resumen calcan las de `StatsScreen.tsx` de la web
+  (`components/stats/StatCards.tsx`): mismos grupos, iconos, colores, unidades,
+  textos y condiciones para mostrarse; los gráficos llevan sus iconos. Si
+  cambias una, compárala con la web.
+- La pestaña Gráficos es la de la web: Chart.js (`chart.js`, `react-chartjs-2`,
+  `chartjs-plugin-zoom`, las versiones de la web), con sus componentes en
+  `components/stats/charts/` y los mismos grupos, tamaños y controles. Los datos
+  los prepara `lib/statCharts.ts` **calcando la web, rarezas incluidas** (en la
+  velocidad, un hueco repite el último valor y la semana empieza en lunes; las
+  horas del progreso solo suman logs con `time`): no lo "arregles" solo aquí.
+  Solo esa carpeta importa Chart.js, así que queda en el chunk de la pantalla.
+- El heatmap es HTML propio.
+- **Sin conexión** (`local_stats.rs`, `offline_stats`, activado por defecto y
+  desactivable porque ocupa disco; Ajustes → App y el paso Seguimiento del
+  onboarding):
+  copia compacta de los logs en `app_data_dir/stats-copy.json`, **fuera de la
+  SQLite** para que apagarlo libere el espacio y no viaje en las copias de
+  seguridad. Se borra al apagarlo o al cambiar de servidor o clave. La lista
+  `users/:u/logs?limit=0` trae también los privados sin marcarlos: solo se
+  guardan los que las estadísticas del servidor contaron (mismo tipo, instante
+  y XP). La dificultad jiten sale de esa respuesta, y la inmersión manual de la
+  cuenta es lo que sus totales tienen de más. `compute` calca
+  `getUserStats` del backend (periodos, minutos, sin registrar, qué sigue el
+  filtro de tipos): si cambia allí, cámbialo aquí. Se actualiza al volver la
+  conexión, tras entregar logs y cada 6 h. `user_stats` prefiere siempre el
+  servidor; usa la copia sin conexión o ante un error no permanente (nunca un
+  401) y lo dice en `local`. Suma los logs del outbox sin enviar, con XP 0:
+  el XP no se calcula en el cliente. Evento `stats://local-copy`.
+
 ### Recordatorio de racha
 
-`streak.rs` avisa antes de que el día acabe **en la zona horaria de la cuenta**
-(`user.settings.timezone`, por defecto `UTC`), no en la del sistema operativo. La
-day-key `YYYY-MM-DD` tiene que salir idéntica a la del backend
-(`Backend/src/services/streaks.ts`), y hay un test con valores calcados de su
-`Intl` para que no se desvíe.
+`streak.rs` avisa antes de que acabe **el día de la cuenta**: en su zona horaria
+(`user.settings.timezone`, por defecto `UTC`), no en la del sistema operativo, y
+empezando a su hora (`user.settings.dayStartHour`). La day-key `YYYY-MM-DD`
+tiene que salir idéntica a la del backend (`Backend/src/services/streaks.ts`), y
+hay tests con valores calcados de su `getUserDayKey`, cambios de hora incluidos,
+para que no se desvíe.
 
-- `lastStreakDate` es un **ancla de medianoche UTC** de una day-key, así que se
-  lee en UTC (`getDayKeyFromUTCDate`). Convertirla a la zona del usuario correría
-  el día para todo el que esté al oeste de Greenwich.
+- `dayStartHour` se lee como `resolveDayStartHour` (no entero = 0, recortado a
+  0–12) y viaja en `StreakStatus.day_start_hour`. Como `shiftByDayStart`, **resta
+  horas transcurridas** al instante antes de sacar la fecha, no horas de reloj:
+  la noche de un cambio de hora el día puede empezar una hora de reloj antes o
+  después. No lo "arregles" solo aquí.
+- Lo usan `today_key`, `at_risk`, `minutes_left` y la ventana de riesgo
+  (`minutes_to_day_end`: hasta el fin del día del usuario, no hasta medianoche),
+  el antirruido y el bloque «Hoy» del Dashboard (`summarize_today`). Sin
+  respuesta del servidor todavía, UTC y medianoche.
+- La hora fija es **de reloj** (`dayStartHour` no la mueve: 21:00 son las 21:00),
+  pero su margen de 10 min acaba con el día del usuario: no pasa al siguiente.
+- `lastStreakDate` es un **ancla de medianoche UTC** de una day-key ya
+  desplazada, así que se lee en UTC (`getDayKeyFromUTCDate`) y sin desplazarla
+  otra vez. Convertirla a la zona del usuario correría el día para todo el que
+  esté al oeste de Greenwich.
 - Está en riesgo si `currentStreak > 0` y la day-key del ancla no es la de hoy.
 - Los logs con `unknownDate: true` no cuentan para la racha: "he enviado un log
   hoy" no prueba nada, sólo lo hace `lastStreakDate`.
@@ -957,7 +1015,7 @@ capturas no van dentro.
 `manga://library-changed`, `manga://reader-open`, `manga://session`,
 `manga://session-ended`, `manga://clock`, `manga://webdav-sync`, `manga://download`,
 `manga://ocr-status`, `manga://ocr-page`, `manga://ocr-progress`,
-`manga://ext-status`, `manga://suggestions`. Están
+`manga://ext-status`, `manga://suggestions`, `stats://local-copy`. Están
 centralizados en `src/lib/ipc.ts` (`events`).
 
 `log://celebration` lleva el `celebration` y los `newAchievements` que devuelve

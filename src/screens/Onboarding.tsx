@@ -6,6 +6,7 @@ import { BookA, BookOpenText, Check, ExternalLink, KeyRound, Plus, Radar, Shield
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Button } from '../components/ui/Button';
 import { Field, Toggle } from '../components/ui/Field';
+import { OfflineStatsSetting } from '../components/OfflineStatsSetting';
 import { MPV_PLAYERS, MpvSetupPrompt } from '../components/MpvSetup';
 import { VnAppModal } from '../components/VnAppModal';
 import { useDictionaryImport } from '../hooks/useDictionaryImport';
@@ -230,6 +231,9 @@ function TrackStep() {
           checked={settings.detect_games}
           onChange={(v) => void updateSettings({ detect_games: v })}
         />
+      </div>
+      <div className="surface-muted p-1">
+        <OfflineStatsSetting />
       </div>
       {offerMpv ? (
         <MpvSetupPrompt player={mpv} onDismiss={() => void updateSettings({ mpv_setup_dismissed: true })} />

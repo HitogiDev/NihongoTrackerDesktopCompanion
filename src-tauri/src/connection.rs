@@ -93,6 +93,9 @@ pub async fn check(app: &AppHandle) -> Value {
     let online = status.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let previously_online = state.connection_online.swap(online, std::sync::atomic::Ordering::AcqRel);
     if online {
+        if !previously_online {
+            crate::local_stats::wake(app);
+        }
         crate::text_cache::refresh_active(app, !previously_online).await;
         let session = state.tracker.read().await.vn.clone();
         if let Some(session) = session.filter(|session| session.media_type == "vn") {

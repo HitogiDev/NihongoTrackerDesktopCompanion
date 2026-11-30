@@ -270,8 +270,27 @@ impl ApiClient {
         self.send(req).await
     }
 
-    pub async fn user_stats(&self, username: &str) -> Result<Value> {
-        let req = self.auth(self.http.get(self.url(&format!("users/{username}/stats"))))?;
+    /// `GET /api/users/:username/stats` — what the web's stats screen reads.
+    /// No timezone or day start is sent, so the server buckets every date by
+    /// the account's own settings.
+    pub async fn user_stats(&self, username: &str, query: &[(&str, String)]) -> Result<Value> {
+        let req = self.auth(
+            self.http
+                .get(self.url(&format!("users/{username}/stats")))
+                .query(query),
+        )?;
+        self.send(req).await
+    }
+
+    /// Every log of the user, for the offline stats copy. `limit=0` is "no
+    /// limit"; the answer can take far longer than any other request.
+    pub async fn all_logs(&self, username: &str) -> Result<Value> {
+        let req = self.auth(
+            self.http
+                .get(self.url(&format!("users/{username}/logs")))
+                .query(&[("limit", "0"), ("page", "1")])
+                .timeout(Duration::from_secs(180)),
+        )?;
         self.send(req).await
     }
 
@@ -359,6 +378,50 @@ impl ApiClient {
             bytes.extend_from_slice(&chunk);
         }
         Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    }
+}
+
+/// The query of `users/:username/stats`. A custom range travels as `start` /
+/// `end` alone (they override `timeRange`), and each type as its own `type`
+/// pair; no types means every type.
+pub fn stats_query(
+    time_range: &str,
+    types: &[String],
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let mut query = Vec::new();
+    if time_range == "custom" {
+        for (key, value) in [("start", start), ("end", end)] {
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
+                query.push((key, value.to_string()));
+            }
+        }
+    } else {
+        query.push(("timeRange", time_range.to_string()));
+    }
+    query.extend(types.iter().map(|t| ("type", t.clone())));
+    query
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stats_query;
+
+    #[test]
+    fn stats_query_repeats_types_and_lets_a_custom_range_replace_the_preset() {
+        assert_eq!(
+            stats_query("month", &[], Some("2026-01-01"), None),
+            vec![("timeRange", "month".to_string())]
+        );
+        assert_eq!(
+            stats_query("custom", &["anime".into(), "tv show".into()], Some("2026-01-01"), Some("")),
+            vec![
+                ("start", "2026-01-01".to_string()),
+                ("type", "anime".to_string()),
+                ("type", "tv show".to_string()),
+            ]
+        );
     }
 }
 

@@ -102,8 +102,8 @@
     "minimizeToTray": "Close to tray",
     "notifications": "System notifications",
     "streakReminder": "Warn me when my streak is at risk",
-    "streakHours": "Warn {{count}} h before midnight",
-    "streakHoursHint": "Midnight in your account's timezone, not this computer's.",
+    "streakHours": "Warn {{count}} h before my day ends",
+    "streakHoursHint": "Uses your account's timezone and day start hour, not this computer's.",
     "streakAt": "Also at a fixed time",
     "streakAtHint": "Empty = off",
     "theme": "Theme",
@@ -313,5 +313,16 @@
     "afkGeneralNever": "Use the general idle time (never)",
     "zeroNever": "0 = never",
     "zeroAtOnce": "0 = at once"
+  },
+  "offlineStats": {
+    "title": "Stats",
+    "label": "Offline stats",
+    "hint": "Keeps a copy of your logs on this computer. It takes disk space.",
+    "copy": "{{count}} log · {{size}} · updated {{date}}",
+    "copy_other": "{{count}} logs · {{size}} · updated {{date}}",
+    "none": "No copy yet: it downloads when there is a connection.",
+    "downloading": "Downloading your logs…",
+    "update": "Update now",
+    "failed": "The copy could not be updated: {{message}}"
   }
 }

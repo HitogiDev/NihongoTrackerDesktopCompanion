@@ -17,6 +17,7 @@ import overlay from './overlay.json';
 import readingOverlay from './readingOverlay.json';
 import manga from './manga.json';
 import mangaReader from './mangaReader.json';
+import stats from './stats.json';
 
 export default {
   celebration,
@@ -28,6 +29,7 @@ export default {
   readingOverlay,
   manga,
   mangaReader,
+  stats,
   common,
   nav,
   dashboard,

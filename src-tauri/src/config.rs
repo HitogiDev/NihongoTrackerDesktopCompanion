@@ -322,11 +322,15 @@ pub struct Settings {
     /// always waits for the user.
     #[serde(default = "d_true")]
     pub auto_update_check: bool,
+    /// Keep a local copy of the logs so the stats work offline. On by
+    /// default; it takes disk space, so it can be switched off.
+    #[serde(default = "d_true")]
+    pub offline_stats: bool,
     /// Warn when the streak is about to be lost. On by default — a reminder
     /// nobody asked for is annoying, but a streak lost in silence is worse.
     #[serde(default = "d_true")]
     pub streak_reminder: bool,
-    /// How many hours before the user's midnight the warning may fire.
+    /// How many hours before the user's day ends the warning may fire.
     #[serde(default = "d_streak_hours")]
     pub streak_reminder_hours: u8,
     /// Extra fixed local time as `HH:MM`; empty disables it.
@@ -449,6 +453,7 @@ impl Default for Settings {
             minimize_to_tray: true,
             notifications: true,
             auto_update_check: true,
+            offline_stats: true,
             streak_reminder: true,
             streak_reminder_hours: d_streak_hours(),
             streak_reminder_at: String::new(),

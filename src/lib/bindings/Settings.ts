@@ -199,12 +199,17 @@ texthooker_room_mode: string, texthooker_room_id: string, poll_interval_ms: numb
  */
 auto_update_check: boolean, 
 /**
+ * Keep a local copy of the logs so the stats work offline. On by
+ * default; it takes disk space, so it can be switched off.
+ */
+offline_stats: boolean, 
+/**
  * Warn when the streak is about to be lost. On by default — a reminder
  * nobody asked for is annoying, but a streak lost in silence is worse.
  */
 streak_reminder: boolean, 
 /**
- * How many hours before the user's midnight the warning may fire.
+ * How many hours before the user's day ends the warning may fire.
  */
 streak_reminder_hours: number, 
 /**

@@ -1,0 +1,168 @@
+{
+  "title": "Estadísticas",
+  "subtitle": "Tus logs públicos de NihongoTracker, desde cualquier dispositivo.",
+  "refresh": "Actualizar",
+  "openWeb": "Ver en la web",
+  "loadFailed": "No se pudieron cargar tus estadísticas.",
+  "offline": "Las estadísticas necesitan conexión con NihongoTracker.",
+  "stale": "No se pudieron actualizar estas cifras.",
+  "tabs": {
+    "overview": "Resumen",
+    "charts": "Gráficos"
+  },
+  "range": {
+    "label": "Periodo",
+    "today": "Hoy",
+    "week": "Esta semana",
+    "month": "Este mes",
+    "year": "Este año",
+    "total": "Todo",
+    "custom": "Entre fechas",
+    "from": "Desde",
+    "to": "Hasta"
+  },
+  "types": {
+    "label": "Tipos de log",
+    "all": "Todos",
+    "count": "{{count}} tipo",
+    "count_other": "{{count}} tipos"
+  },
+  "groups": {
+    "totals": "Totales",
+    "streaks": "Rachas",
+    "timeBreakdown": "Desglose del tiempo",
+    "readingMetrics": "Métricas de lectura",
+    "chartDistribution": "Distribuciones",
+    "chartReading": "Lectura",
+    "chartProgress": "Progreso"
+  },
+  "cards": {
+    "avgReadingSpeed": "Velocidad media de lectura",
+    "avgReadingSpeedHint": "Basada en lectura, manga y novelas visuales",
+    "balance": "Equilibrio",
+    "balanceHint": "Proporción entre lectura y escucha",
+    "charsRead": "Caracteres leídos",
+    "currentStreak": "Racha actual",
+    "currentStreakHint": "Días seguidos con actividad de inmersión",
+    "dailyAverage": "Media diaria",
+    "dailyAvgChars": "Media diaria de caracteres",
+    "listening": "Escucha",
+    "listeningHint": "Anime, vídeo, audio, películas y series",
+    "logCount": "Número de logs",
+    "longestStreak": "Racha más larga",
+    "longestStreakHint": "La racha más larga que has mantenido",
+    "pages": "Páginas",
+    "reading": "Lectura",
+    "readingHint": "Lectura, manga, novelas visuales y videojuegos",
+    "timeSpent": "Tiempo dedicado",
+    "totalXp": "XP total"
+  },
+  "charts": {
+    "bar": "Barras",
+    "byLog": "Por log",
+    "byMediaAverage": "Media por obra",
+    "difficultyAxis": "Dificultad de Jiten (%)",
+    "hours": "Horas",
+    "line": "Líneas",
+    "metric": "Métrica:",
+    "progressTimeline": "Progreso en el tiempo",
+    "readingSpeedByDifficulty": "Velocidad de lectura según la dificultad de Jiten",
+    "readingSpeedAxis": "Velocidad de lectura (caracteres/hora)",
+    "readingSpeedOverTime": "Velocidad de lectura en el tiempo",
+    "timeDistribution": "Distribución del tiempo",
+    "tooltipDifficulty": "Dificultad: {{value}}%",
+    "tooltipLogCount": "{{count}} logs",
+    "tooltipMedia": "Obra: {{value}}",
+    "tooltipSpeed": "Velocidad: {{value}} caracteres/hora",
+    "unknownMedia": "Obra desconocida",
+    "view": "Vista:",
+    "xpDistribution": "Distribución de la XP",
+    "xpEarned": "XP ganada",
+    "hoursSpent": "Tiempo dedicado (horas)",
+    "hoursValue": "{{value}} horas",
+    "weekOf": "Semana del {{day}}",
+    "logs": "{{count}} log",
+    "logs_other": "{{count}} logs"
+  },
+  "heatmap": {
+    "label": "Actividad diaria. Muévete entre días con las flechas.",
+    "less": "Menos",
+    "more": "Más",
+    "today": "hoy",
+    "noLogs": "Sin logs",
+    "day": "{{xp}} XP · {{time}} · {{count}} log",
+    "day_other": "{{xp}} XP · {{time}} · {{count}} logs",
+    "year": "Año",
+    "yearTitle": "El año día a día",
+    "yearHint": "Sigue el filtro de tipos, no el periodo"
+  },
+  "home": {
+    "title": "Inmersión",
+    "scope": "última {{count}} semana",
+    "scope_other": "últimas {{count}} semanas",
+    "more": "Todas las estadísticas",
+    "activeDays": "Días activos",
+    "time": "Tiempo",
+    "xp": "XP",
+    "bestDay": "Mejor día (XP)"
+  },
+  "hints": {
+    "chars": "Caracteres en logs de {{types}}",
+    "charsAll": "Caracteres de todos los tipos de lectura",
+    "dailyAverage": "Media diaria de inmersión de {{types}} {{period}}",
+    "dailyAverageAll": "Media diaria de inmersión {{period}}",
+    "dailyChars": "Media diaria de lectura de {{types}} {{period}}",
+    "dailyCharsAll": "Media diaria de lectura {{period}}",
+    "logCount": "Entradas de {{types}}",
+    "logCountAll": "Total de logs",
+    "pages": "Total de páginas leídas en logs de {{types}}",
+    "pagesAll": "Total de páginas registradas en logs de lectura",
+    "time": "Tiempo de inmersión de {{types}} {{period}}",
+    "timeAll": "Tiempo de inmersión {{period}}",
+    "watchedEpisodes": "Total de episodios vistos",
+    "watchedMovies": "Total de películas vistas",
+    "watchedVideos": "Total de vídeos vistos",
+    "xp": "Experiencia de {{types}} {{period}}",
+    "xpAll": "Experiencia ganada {{period}}",
+    "untracked": "{{count}} sin seguimiento",
+    "untracked_other": "{{count}} sin seguimiento"
+  },
+  "period": {
+    "custom": "en el rango elegido",
+    "month": "este mes",
+    "today": "hoy",
+    "total": "en total",
+    "week": "esta semana",
+    "year": "este año"
+  },
+  "units": {
+    "chars": "caracteres",
+    "charsPerHour": "caracteres/h",
+    "days": "días",
+    "hours": "horas"
+  },
+  "episodeLabel": {
+    "episodes": "Episodios",
+    "movies": "Películas",
+    "videos": "Vídeos"
+  },
+  "typeDescriptor": {
+    "multiple": "tipos seleccionados"
+  },
+  "immersedOnly": "Solo días con inmersión",
+  "speed": {
+    "empty": "No hay datos para el periodo seleccionado."
+  },
+  "stacked": {
+    "noData": "No hay datos para el periodo seleccionado."
+  },
+  "local": {
+    "notice": "Sin conexión: estas cifras salen de la copia del {{date}}.",
+    "queued": "Incluye {{count}} log sin enviar, sin XP.",
+    "queued_other": "Incluye {{count}} logs sin enviar, sin XP.",
+    "badge": "copia sin conexión",
+    "missing": "Aún no hay copia sin conexión. Se descargará la próxima vez que haya conexión.",
+    "enable": "Activa las estadísticas sin conexión para verlas sin internet.",
+    "openSettings": "Abrir Ajustes"
+  }
+}

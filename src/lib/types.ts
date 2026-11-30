@@ -292,7 +292,86 @@ export interface UserSummary {
     currentStreak?: number;
     longestStreak?: number;
   };
+  settings?: {
+    timezone?: string;
+    dayStartHour?: number;
+    weekStartsOn?: number;
+  };
 }
+
+export type StatsRange = 'today' | 'week' | 'month' | 'year' | 'total' | 'custom';
+
+export interface StatsQuery {
+  timeRange: StatsRange;
+  /** Omitted means every type. */
+  types?: string[];
+  /** `YYYY-MM-DD`, only with the `custom` range. */
+  start?: string;
+  end?: string;
+}
+
+/** One log's instant inside `statsByType`, with its day in the account's timezone. */
+export interface StatsEntry {
+  unknownDate?: boolean;
+  xp?: number;
+  time?: number | null;
+  episodes?: number | null;
+  localDate?: { dayKey: string; monthKey: string; hour: number };
+}
+
+export interface StatsByType {
+  type: string;
+  count: number;
+  totalXp: number;
+  totalChars: number;
+  totalPages: number;
+  totalEpisodes: number;
+  totalTimeHours: number;
+  dates: StatsEntry[];
+}
+
+/** `GET /api/users/:username/stats`; only what the app reads. */
+export interface UserStats {
+  totals: {
+    totalLogs: number;
+    totalXp: number;
+    totalTimeHours: number;
+    readingHours: number;
+    listeningHours: number;
+    untrackedCount: number;
+    totalChars: number;
+    dailyAverageHours: number;
+    dailyAverageChars: number;
+    dayCount: number;
+  };
+  streaks: { currentStreak: number; longestStreak: number };
+  statsByType: StatsByType[];
+  readingSpeedData?: Array<{
+    type: string;
+    time: number;
+    chars?: number;
+    charsPerHour?: number | null;
+    localDate?: { dayKey: string; monthKey: string; hour: number };
+  }>;
+  readingSpeedByDifficultyData?: Array<{
+    type: string;
+    mediaId: string;
+    mediaTitle: string;
+    difficulty: number;
+    charsPerHour: number;
+  }>;
+  timezone: string;
+  /** Present when the figures come from the offline copy, not the server. */
+  local?: {
+    syncedAt: string;
+    /** Logs still waiting to be sent; counted, without XP. */
+    queued: number;
+    dayStartHour: number;
+    weekStartsOn: number;
+  };
+}
+
+export type { LocalStatsStatus } from './bindings/LocalStatsStatus';
 
 export interface ConnectionStatus {
   ok: boolean;
