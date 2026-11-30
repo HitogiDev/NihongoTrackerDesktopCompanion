@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { BookmarkPlus, X } from 'lucide-react';
+import { BookmarkPlus, ChevronsDown, ChevronsLeft, X } from 'lucide-react';
 import type { TextLine } from '../../lib/types';
 import { COLUMN_HEIGHT, FONT_FAMILY_STACKS } from './constants';
 import { LINE_WINDOW_STEP, lineWindowStart, trimmedStart } from './lineWindow';
@@ -26,6 +26,7 @@ interface LineListProps {
   fontFamily: string;
   saveLabel: string;
   deleteLabel: string;
+  latestLabel: string;
   onPointer: (event: ReactMouseEvent<HTMLElement>, line: TextLine) => void;
   onLeave: () => void;
   onSave: (id: string) => void;
@@ -38,11 +39,13 @@ interface LineListProps {
  *  `lines` stays whole: stats, undo, copy and rooms do not see the window. */
 export const LineList = memo(function LineList({
   lines, contentId, vertical, lineGap, lineSpacing, fontSize, fontFamily,
-  saveLabel, deleteLabel, onPointer, onLeave, onSave, onDelete,
+  saveLabel, deleteLabel, latestLabel, onPointer, onLeave, onSave, onDelete,
 }: LineListProps) {
   const listContainerRef = useRef<HTMLDivElement>(null);
   const followLatestRef = useRef(true);
   const lastScrollExtentRef = useRef<number | null>(null);
+  /** Scrolled away from the newest line: show the way back. */
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
 
   // The window starts at a pinned line id; see `lineWindowStart`.
   const [pinnedId, setPinnedId] = useState<string | null>(null);
@@ -56,6 +59,7 @@ export const LineList = memo(function LineList({
   useLayoutEffect(() => {
     followLatestRef.current = true;
     lastScrollExtentRef.current = null;
+    setAwayFromLatest(false);
   }, [contentId, vertical]);
 
   useLayoutEffect(() => {
@@ -150,7 +154,17 @@ export const LineList = memo(function LineList({
     ? 'pt-20 px-4 flex flex-row overflow-x-auto overflow-y-hidden h-screen items-start pb-6'
     : 'pt-20 px-4 flex flex-col overflow-y-auto h-screen pb-6';
 
+  function scrollToLatest() {
+    const el = listContainerRef.current;
+    if (!el) return;
+    followLatestRef.current = true;
+    setAwayFromLatest(false);
+    if (vertical) el.scrollLeft = Math.min(0, el.clientWidth - el.scrollWidth);
+    else el.scrollTop = el.scrollHeight;
+  }
+
   return (
+    <>
     <div
       ref={listContainerRef}
       className={`${listContainerClasses} th-line-list`}
@@ -165,6 +179,7 @@ export const LineList = memo(function LineList({
         followLatestRef.current = vertical
           ? Math.abs(el.scrollLeft - Math.min(0, el.clientWidth - el.scrollWidth)) < 48
           : el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+        setAwayFromLatest(!followLatestRef.current);
       }}
     >
       {visibleLines.map((line) => (
@@ -182,6 +197,18 @@ export const LineList = memo(function LineList({
         />
       ))}
     </div>
+    {awayFromLatest ? (
+      <button
+        type="button"
+        className={`btn btn-circle btn-primary shadow-lg fixed bottom-6 z-40 ${vertical ? 'left-6' : 'right-6'}`}
+        aria-label={latestLabel}
+        title={latestLabel}
+        onClick={scrollToLatest}
+      >
+        {vertical ? <ChevronsLeft className="w-5 h-5" /> : <ChevronsDown className="w-5 h-5" />}
+      </button>
+    ) : null}
+    </>
   );
 });
 

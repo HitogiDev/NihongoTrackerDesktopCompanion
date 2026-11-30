@@ -189,6 +189,7 @@
     "saveFailed": "Could not save the selected hook."
   },
   "deleteLine": "Delete line",
+  "scrollToLatest": "Go to the latest line",
   "sessionEnded": {
     "pending": "Session saved: {{minutes}} min, {{chars}} chars. Confirm it in the Queue to log it.",
     "logged": "Session logged: {{minutes}} min, {{chars}} chars.",

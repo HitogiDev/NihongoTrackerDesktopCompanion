@@ -189,6 +189,7 @@
     "saveFailed": "No se pudo guardar el hook seleccionado."
   },
   "deleteLine": "Borrar línea",
+  "scrollToLatest": "Ir a la última línea",
   "sessionEnded": {
     "pending": "Sesión guardada: {{minutes}} min, {{chars}} car. Confírmala en la Cola para registrarla.",
     "logged": "Sesión registrada: {{minutes}} min, {{chars}} car.",
