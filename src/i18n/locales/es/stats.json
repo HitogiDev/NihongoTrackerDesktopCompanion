@@ -93,8 +93,7 @@
     "day": "{{xp}} XP · {{time}} · {{count}} log",
     "day_other": "{{xp}} XP · {{time}} · {{count}} logs",
     "year": "Año",
-    "yearTitle": "El año día a día",
-    "yearHint": "Sigue el filtro de tipos, no el periodo"
+    "yearTitle": "El año día a día"
   },
   "home": {
     "title": "Inmersión",

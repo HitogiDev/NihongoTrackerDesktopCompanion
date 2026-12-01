@@ -285,7 +285,6 @@ function YearHeatmap({ types, today, weekStartsOn }: { types: string[]; today: s
   return (
     <ChartCard
       title={t('heatmap.yearTitle')}
-      hint={t('heatmap.yearHint')}
       actions={
         <DropdownSelect className="select select-sm w-auto" aria-label={t('heatmap.year')} value={year} onChange={(event) => setYear(Number(event.target.value))}>
           {years.map((value) => <option key={value} value={value}>{value}</option>)}
