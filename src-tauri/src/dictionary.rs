@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use nihongo_dict::{self, FreqHit, ImportSummary, LookupRow};
+use nihongo_dict::{self, FreqHit, ImportSummary, LookupRow, PitchHit};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -28,6 +28,12 @@ pub struct DictionarySummary {
     pub revision: String,
     pub language: String,
     pub term_count: usize,
+    // Frequency and pitch accent data this dictionary adds to other terms.
+    // `read_manifests` fills them for dictionaries imported before they existed.
+    #[serde(default)]
+    pub freq_count: usize,
+    #[serde(default)]
+    pub pitch_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,6 +43,15 @@ pub struct DictionaryFrequency {
     pub dictionary: String,
     pub display: String,
     pub value: i32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct DictionaryPitch {
+    pub dictionary: String,
+    pub position: i32,
+    pub pattern: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +68,7 @@ pub struct DictionaryEntry {
     pub process: Vec<String>,
     pub glossaries: Vec<Value>,
     pub frequencies: Vec<DictionaryFrequency>,
+    pub pitches: Vec<DictionaryPitch>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -312,6 +328,8 @@ fn persisted_dictionary(
             revision: index.revision.unwrap_or_default(),
             language,
             term_count: imported.term_count as usize,
+            freq_count: imported.freq_count as usize,
+            pitch_count: imported.pitch_count as usize,
         },
         engine_path: engine_path
             .strip_prefix(destination.parent().unwrap_or(destination))
@@ -341,7 +359,10 @@ fn read_manifests(root: &Path) -> Vec<PersistedDictionary> {
                 return None;
             }
             let raw = fs::read(path.join("manifest.json")).ok()?;
-            serde_json::from_slice::<PersistedDictionary>(&raw).ok()
+            let mut dictionary = serde_json::from_slice::<PersistedDictionary>(&raw).ok()?;
+            dictionary.summary.freq_count = dictionary.freq_count;
+            dictionary.summary.pitch_count = dictionary.pitch_count;
+            Some(dictionary)
         })
         .collect::<Vec<_>>();
     dictionaries.sort_by(|left, right| left.summary.title.cmp(&right.summary.title));
@@ -385,14 +406,16 @@ fn entries_from_row(row: LookupRow) -> Vec<DictionaryEntry> {
         .map(frequency_from_hit)
         .collect::<Vec<_>>();
 
+    let pitches = row.pitches.into_iter().map(pitch_from_hit).collect::<Vec<_>>();
+
     glossaries_by_dictionary
         .into_iter()
         .map(|(dictionary, glossaries)| DictionaryEntry {
-            frequencies: frequencies
-                .iter()
-                .filter(|frequency| frequency.dictionary == dictionary)
-                .cloned()
-                .collect(),
+            // Frequency and pitch lists are dictionaries of their own, with no
+            // glossary to match by name: they belong to the term, not to one
+            // glossary. The popup merges them per word.
+            frequencies: frequencies.clone(),
+            pitches: pitches.clone(),
             dictionary,
             expression: row.expression.clone(),
             reading: row.reading.clone(),
@@ -411,6 +434,14 @@ fn frequency_from_hit(hit: FreqHit) -> DictionaryFrequency {
         dictionary: hit.dict_name,
         display: hit.display,
         value: hit.value,
+    }
+}
+
+fn pitch_from_hit(hit: PitchHit) -> DictionaryPitch {
+    DictionaryPitch {
+        dictionary: hit.dict_name,
+        position: hit.position,
+        pattern: hit.pattern,
     }
 }
 
@@ -503,6 +534,52 @@ mod tests {
         assert_eq!(result.matched, "食べました");
         assert_eq!(result.entries[0].expression, "食べる");
         assert!(!result.entries[0].process.is_empty());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn write_zip(path: &std::path::Path, title: &str, files: &[(&str, &str)]) {
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file("index.json", options).unwrap();
+        archive
+            .write_all(
+                format!(r#"{{"title":"{title}","revision":"1","format":3,"sourceLanguage":"ja","targetLanguage":"en"}}"#)
+                    .as_bytes(),
+            )
+            .unwrap();
+        for (name, body) in files {
+            archive.start_file(*name, options).unwrap();
+            archive.write_all(body.as_bytes()).unwrap();
+        }
+        archive.finish().unwrap();
+    }
+
+    #[test]
+    fn pitch_and_frequency_dictionaries_attach_to_the_word() {
+        let root = std::env::temp_dir().join(format!("nt-dictionary-pitch-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let terms = root.join("terms.zip");
+        let pitch = root.join("pitch.zip");
+        let freq = root.join("freq.zip");
+        write_zip(&terms, "Terms", &[("term_bank_1.json", r#"[["読む","よむ","","v5",0,["to read"],1,""]]"#)]);
+        write_zip(&pitch, "Pitch", &[("term_meta_bank_1.json", r#"[["読む","pitch",{"reading":"よむ","pitches":[{"position":1}]}]]"#)]);
+        write_zip(&freq, "Freq", &[("term_meta_bank_1.json", r#"[["読む","freq",{"reading":"よむ","frequency":432}]]"#)]);
+
+        let store = DictionaryStore::open(root.join("dictionaries"));
+        store.import_zip(&terms).unwrap();
+        let pitch_summary = store.import_zip(&pitch).unwrap();
+        let freq_summary = store.import_zip(&freq).unwrap();
+        assert_eq!((pitch_summary.pitch_count, pitch_summary.freq_count), (1, 0));
+        assert_eq!((freq_summary.pitch_count, freq_summary.freq_count), (0, 1));
+
+        let entry = &store.lookup("読む", 0, 12).unwrap().entries[0];
+        assert_eq!(entry.dictionary, "Terms");
+        assert_eq!(entry.pitches.len(), 1);
+        assert_eq!(entry.pitches[0].dictionary, "Pitch");
+        assert_eq!(entry.pitches[0].position, 1);
+        assert_eq!(entry.frequencies[0].dictionary, "Freq");
+        assert_eq!(entry.frequencies[0].value, 432);
 
         std::fs::remove_dir_all(root).unwrap();
     }

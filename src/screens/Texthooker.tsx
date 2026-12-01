@@ -512,6 +512,7 @@ export default function TexthookerScreen() {
         fontFamily={fontFamily}
         saveLabel={t('mining.saveLine')}
         deleteLabel={t('deleteLine')}
+        latestLabel={t('scrollToLatest')}
         onPointer={openDictionaryAtPointer}
         onLeave={cancelDictionaryHover}
         onSave={saveLine}

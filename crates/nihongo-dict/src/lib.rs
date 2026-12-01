@@ -32,6 +32,15 @@ pub mod ffi {
         pub value: i32,
     }
 
+    /// One pitch accent of a term: the downstep `position` (0 = flat) and, for
+    /// dictionaries that write it out, the H/L `pattern`.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct PitchHit {
+        pub dict_name: String,
+        pub position: i32,
+        pub pattern: String,
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct LookupRow {
         pub matched: String,
@@ -45,6 +54,7 @@ pub mod ffi {
         pub score: i32,
         pub glossaries: Vec<Gloss>,
         pub frequencies: Vec<FreqHit>,
+        pub pitches: Vec<PitchHit>,
     }
 
     unsafe extern "C++" {
@@ -61,7 +71,7 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{FreqHit, Gloss, ImportSummary, LookupRow};
+pub use ffi::{FreqHit, Gloss, ImportSummary, LookupRow, PitchHit};
 
 const CACHE_CAPACITY: usize = 4096;
 const SCAN_LENGTH: usize = 16;
