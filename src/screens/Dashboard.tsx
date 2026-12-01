@@ -48,6 +48,7 @@ import { MediaSearchModal } from '../components/MediaSearchModal';
 import { MpvSetupPrompt, needsMpvSetup } from '../components/MpvSetup';
 import { useQuickLogStore } from '../store/useQuickLogStore';
 import { toast } from '../store/useToastStore';
+import { ActivityOverview } from '../components/stats/ActivityOverview';
 import { SocialActivityFeed } from '../components/SocialActivityFeed';
 import { FriendsImmersing } from '../components/FriendsImmersing';
 
@@ -193,6 +194,7 @@ export default function Dashboard() {
 
       <ActiveSessions />
       <TodaySection />
+      <ActivityOverview />
       <RecentLogs />
       {stats ? <ProgressSection stats={stats} /> : null}
       <CommunitySection />

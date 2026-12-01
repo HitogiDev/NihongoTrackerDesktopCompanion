@@ -61,6 +61,9 @@ import type {
   UserSummary,
   VnApp,
   ReadingOverlayState,
+  StatsQuery,
+  LocalStatsStatus,
+  UserStats,
 } from './types';
 
 // Every Rust command in one place, typed. Argument names must match the Rust
@@ -123,7 +126,9 @@ export const ipc = {
   previewXp: (payload: LogPayload) =>
     invoke<{ xp: number; xpBreakdown?: unknown }>('preview_xp', { payload }),
   recentLogs: (limit = 10) => invoke<RecentLog[]>('recent_logs', { limit }),
-  userStats: () => invoke<Record<string, unknown>>('user_stats'),
+  userStats: (args: StatsQuery) => invoke<UserStats>('user_stats', { ...args }),
+  localStatsStatus: () => invoke<LocalStatsStatus>('local_stats_status'),
+  localStatsSync: () => invoke<LocalStatsStatus>('local_stats_sync'),
   /** Shares the reminder loop's cache, so calling it often costs no requests. */
   streakStatus: () => invoke<StreakStatus | null>('streak_status'),
   /** Today's totals from this computer's outbox, in the account's day. */
@@ -384,6 +389,7 @@ export const ipc = {
 /** Event channel names emitted from Rust. */
 export const events = {
   readingOverlay: 'reading-overlay://state',
+  localStats: 'stats://local-copy',
   tracker: 'tracker://state',
   vnStarted: 'vn://started',
   vnEnded: 'vn://ended',

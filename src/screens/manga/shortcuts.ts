@@ -116,7 +116,7 @@ export function libraryShortcuts(mod = modifierKey()): ShortcutGroup[] {
     {
       title: 'app',
       items: [
-        { label: 'sections', keys: [[mod, '1…7']] },
+        { label: 'sections', keys: [[mod, '1…8']] },
         { label: 'palette', keys: [[mod, 'K']] },
         { label: 'quickLog', keys: [[mod, 'L']] },
         { label: 'texthooker', keys: [[mod, 'T']] },

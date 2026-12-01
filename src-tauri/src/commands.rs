@@ -114,6 +114,13 @@ pub async fn save_settings(
     if auth_changed {
         crate::connection::forget(&app);
     }
+    crate::local_stats::settings_changed(
+        &app,
+        settings.offline_stats,
+        auth_changed,
+        !previous.offline_stats && settings.offline_stats,
+    )
+    .await;
     // Saving is the only way back from a revoked key, so let the streak
     // reminder try again and drop the streak it read with the old one.
     state
@@ -588,7 +595,8 @@ pub async fn streak_status(app: AppHandle) -> CmdResult<Option<crate::streak::St
 
 /// Today's totals from the logs this computer queued or sent. The day is the
 /// account's (`streak.rs`), so the streak answer is asked for through the
-/// shared budget; offline, the last known timezone (or UTC) is used.
+/// shared budget; offline, the last known timezone and day start hour are used
+/// (UTC and midnight before the first answer).
 #[tauri::command]
 pub async fn today_summary(app: AppHandle) -> CmdResult<crate::streak::TodaySummary> {
     let allowed_age = crate::streak::budget(&app).await;
@@ -599,11 +607,12 @@ pub async fn today_summary(app: AppHandle) -> CmdResult<crate::streak::TodaySumm
         None => state.streak.read().await.status.clone(),
     };
     let tz = crate::streak::parse_tz(status.as_ref().map_or("UTC", |s| s.timezone.as_str()));
+    let day_start_hour = status.as_ref().map_or(0, |s| s.day_start_hour);
     let now = chrono::Utc::now();
     // Two days back covers every timezone's "today"; older rows cannot match.
     let since = (now - chrono::Duration::hours(48)).to_rfc3339();
     let rows = state.db.outbox_logs_since(&since).map_err(err)?;
-    let mut summary = crate::streak::summarize_today(&rows, now, tz);
+    let mut summary = crate::streak::summarize_today(&rows, now, tz, day_start_hour);
     if let Some(status) = status {
         summary.streak = Some(status.current_streak);
         summary.streak_today = status.last_day_key.as_deref() == Some(summary.day.as_str());
@@ -612,13 +621,60 @@ pub async fn today_summary(app: AppHandle) -> CmdResult<crate::streak::TodaySumm
 }
 
 #[tauri::command]
-pub async fn user_stats(state: State<'_, AppState>) -> CmdResult<Value> {
+pub async fn user_stats(
+    app: AppHandle,
+    time_range: Option<String>,
+    types: Option<Vec<String>>,
+    start: Option<String>,
+    end: Option<String>,
+) -> CmdResult<Value> {
+    let state = app.state::<AppState>();
+    let local = crate::local_stats::Query {
+        time_range: time_range.unwrap_or_else(|| "total".into()),
+        types: types.unwrap_or_default(),
+        start,
+        end,
+    };
+    let query = crate::api::stats_query(
+        &local.time_range,
+        &local.types,
+        local.start.as_deref(),
+        local.end.as_deref(),
+    );
     let settings = state.settings_snapshot().await;
     let username = settings
         .username
         .clone()
         .ok_or_else(|| "no username configured".to_string())?;
-    state.client().await.user_stats(&username).await.map_err(err)
+    let copy = crate::local_stats::snapshot_for(&app, &settings);
+    // Known to be offline: the copy answers without waiting out a timeout.
+    if !state.connection_online.load(std::sync::atomic::Ordering::Acquire) {
+        if let Some(copy) = &copy {
+            return Ok(crate::local_stats::answer(&app, copy, &local));
+        }
+    }
+    match state.client().await.user_stats(&username, &query).await {
+        Ok(value) => Ok(value),
+        // A rejected key or a bad request is not "offline": only these are.
+        Err(error) => match copy {
+            Some(copy) if !error.is_permanent() => {
+                Ok(crate::local_stats::answer(&app, &copy, &local))
+            }
+            _ => Err(err(error)),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn local_stats_status(app: AppHandle) -> CmdResult<crate::local_stats::LocalStatsStatus> {
+    Ok(crate::local_stats::status(&app).await)
+}
+
+/// Download the offline copy now.
+#[tauri::command]
+pub async fn local_stats_sync(app: AppHandle) -> CmdResult<crate::local_stats::LocalStatsStatus> {
+    crate::local_stats::sync(&app).await?;
+    Ok(crate::local_stats::status(&app).await)
 }
 
 // ── Discord Rich Presence ──────────────────────────────────────────────

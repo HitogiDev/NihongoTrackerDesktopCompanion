@@ -58,6 +58,7 @@
     "days": "{{count}} d ago"
   },
   "logType": {
+    "light-novel": "Light novel",
     "anime": "Anime",
     "manga": "Manga",
     "reading": "Reading",

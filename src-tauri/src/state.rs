@@ -344,6 +344,8 @@ pub struct AppState {
     /// opens does not send its own request (see `connection::cached`).
     pub connection_last: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
     pub manga: crate::manga::Runtime,
+    /// The offline stats copy and the loop that keeps it.
+    pub local_stats: crate::local_stats::Runtime,
 }
 
 impl AppState {

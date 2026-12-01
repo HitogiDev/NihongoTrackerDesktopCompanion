@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { OfflineStatsSetting } from '../../components/OfflineStatsSetting';
 import { Field, Toggle } from '../../components/ui/Field';
 import { SectionTitle } from '../../components/ui/Page';
 import {
@@ -148,6 +149,8 @@ export function AppSection({ settings }: { settings: Settings }) {
           </Field>
         </div>
       </div>
+      <SectionTitle>{t('offlineStats.title')}</SectionTitle>
+      <div className="surface p-2"><OfflineStatsSetting /></div>
       <SectionTitle>{t('social.title')}</SectionTitle>
       <div className="surface p-2"><Toggle label={t('social.share')} description={t('social.shareHint')} checked={settings.share_activity} onChange={(v) => void updateSettings({ share_activity: v })} /></div>
     </>

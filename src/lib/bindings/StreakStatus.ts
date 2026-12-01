@@ -6,10 +6,15 @@ export type StreakStatus = { currentStreak: number,
  */
 lastDayKey: string | null, todayKey: string, timezone: string, 
 /**
+ * The local hour the user's day starts at (0–12).
+ */
+dayStartHour: number, 
+/**
  * A streak is running and today has nothing on it yet.
  */
 atRisk: boolean, 
 /**
- * Minutes until the user's day ends.
+ * Minutes until the user's day ends, which is not midnight when the day
+ * starts later.
  */
 minutesLeft: number, };

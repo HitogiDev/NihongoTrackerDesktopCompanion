@@ -249,10 +249,11 @@ the app closes.
 
 ### Streak reminder
 
-The reminder uses the time zone of your NihongoTracker account, not your
-computer's, so it follows the right day even if you travel or the system clock
-is wrong. It fires when fewer than N hours remain before midnight (three by
-default) or at a fixed time.
+The reminder uses the time zone and day start hour of your NihongoTracker
+account, not your computer's time zone, so it follows the right day even if you
+travel. It fires when fewer than N hours remain before your day ends (three by
+default) or at a fixed time. With a day start hour of 4, your day ends at 4:00
+instead of midnight.
 
 - At most one notification per day, even if you restart the app.
 - It re-checks the server right before notifying: a log from the web or the

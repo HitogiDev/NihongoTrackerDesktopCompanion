@@ -20,7 +20,7 @@ describe('the shortcuts sheet', () => {
     expect(modifierKey('MacIntel')).toBe('⌘');
     expect(modifierKey('Win32')).toBe('Ctrl');
     expect(item(readerShortcuts('rtl', 'single', '⌘'), 'mineBlock').keys).toEqual([['⌘', 'M']]);
-    expect(libraryShortcuts('Ctrl')[1].items[0].keys).toEqual([['Ctrl', '1…7']]);
+    expect(libraryShortcuts('Ctrl')[1].items[0].keys).toEqual([['Ctrl', '1…8']]);
   });
 
   it('opens with ?, but not while typing', () => {

@@ -7,7 +7,7 @@
  */
 export type TodaySummary = { 
 /**
- * `YYYY-MM-DD` in `timezone`.
+ * `YYYY-MM-DD` of the user's day in `timezone`.
  */
 day: string, timezone: string, logs: number, minutes: number, chars: number, episodes: number, pages: number, 
 /**

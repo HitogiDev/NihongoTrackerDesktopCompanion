@@ -396,6 +396,7 @@ async fn deliver(app: &AppHandle, id: &str, kind: &str, payload: &str) -> Result
     match kind {
         "log" => {
             let created = client.create_log(&value, id).await?;
+            crate::local_stats::log_delivered(app);
             // The server answers with the celebration payload (XP, level-up,
             // rank overtakes) and any achievements the log unlocked. Forward it
             // so the UI can play the same sequence as the web app.

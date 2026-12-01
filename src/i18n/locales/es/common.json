@@ -58,6 +58,7 @@
     "days": "hace {{count}} d"
   },
   "logType": {
+    "light-novel": "Novela ligera",
     "anime": "Anime",
     "manga": "Manga",
     "reading": "Lectura",

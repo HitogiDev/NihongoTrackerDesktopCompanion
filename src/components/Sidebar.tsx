@@ -46,7 +46,7 @@ export function Sidebar() {
     setPaletteOpen(true);
   };
 
-  // Window shortcuts, live wherever the sidebar is: Ctrl/⌘+1…6 for the
+  // Window shortcuts, live wherever the sidebar is: Ctrl/⌘+1…8 for the
   // sections, +, for settings, +L for the log form, +T for the texthooker,
   // +K for the command palette.
   useEffect(() => {

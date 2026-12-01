@@ -7,6 +7,7 @@ mod dictionary;
 mod discord;
 mod fushi;
 mod i18n;
+mod local_stats;
 mod manga;
 mod mining;
 mod mpv_config;
@@ -93,6 +94,7 @@ pub fn run() {
 
             app.manage(AppState {
                 reading_overlay: Default::default(),
+                local_stats: Default::default(),
                 db,
                 dictionaries,
                 tracker: RwLock::new(TrackerSnapshot {
@@ -194,6 +196,7 @@ pub fn run() {
             sync::spawn_presence_sync(app.handle().clone());
             sync::spawn_manga_suggester(app.handle().clone());
             streak::spawn(app.handle().clone());
+            local_stats::spawn(app.handle().clone());
             #[cfg(desktop)]
             {
                 app.manage(updater::Pending::default());
@@ -328,6 +331,8 @@ pub fn run() {
             commands::preview_xp,
             commands::recent_logs,
             commands::user_stats,
+            commands::local_stats_status,
+            commands::local_stats_sync,
             commands::ranking,
             commands::activity_feed,
             commands::friends_immersion_presence,

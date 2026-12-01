@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { listen } from '@tauri-apps/api/event';
 import { Sidebar } from './components/Sidebar';
@@ -6,12 +7,14 @@ import { PageLoader } from './components/ui/Spinner';
 import { Toaster } from './components/ui/Toaster';
 import { useAppStore } from './store/useAppStore';
 import { events, ipc } from './lib/ipc';
+import { USER_STATS_KEY } from './hooks/useUserStats';
 
 // Every window loads this same bundle, so each screen is its own chunk: the
 // session overlay should not parse the whole texthooker to show a timer.
 const LogCelebrationHost = lazy(() => import('./components/LogCelebrationHost'));
 const QuickLogModal = lazy(() => import('./components/QuickLogModal').then((m) => ({ default: m.QuickLogModal })));
 const Dashboard = lazy(() => import('./screens/Dashboard'));
+const StatsScreen = lazy(() => import('./screens/Stats'));
 const Queue = lazy(() => import('./screens/Queue'));
 const LibraryScreen = lazy(() => import('./screens/Library'));
 const MangaScreen = lazy(() => import('./screens/Manga'));
@@ -49,6 +52,26 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // A log leaving the outbox changes the stats, whichever screen is up: cached
+  // periods go stale and only the ones on screen are fetched again.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (windowLabel !== 'main') return;
+    const off = listen(events.outbox, () => {
+      void queryClient.invalidateQueries({ queryKey: [USER_STATS_KEY] });
+    });
+    // So does a new offline copy, while it is what the screens are showing.
+    const offCopy = listen<{ syncing: boolean }>(events.localStats, (event) => {
+      if (!event.payload.syncing && useAppStore.getState().online === false) {
+        void queryClient.invalidateQueries({ queryKey: [USER_STATS_KEY] });
+      }
+    });
+    return () => {
+      void off.then((fn) => fn());
+      void offCopy.then((fn) => fn());
+    };
+  }, [queryClient, windowLabel]);
 
   // Requests from outside the window: the "streak at risk" notification and the
   // tray's log entry land on the log form, the session overlay on a screen.
@@ -149,6 +172,7 @@ export default function App() {
           ) : (
             <>
               <Route path="/" element={<Dashboard />} />
+              <Route path="/stats" element={<StatsScreen />} />
               <Route path="/queue" element={<Queue />} />
               <Route path="/library" element={<LibraryScreen />} />
               <Route path="/manga" element={<MangaScreen />} />
