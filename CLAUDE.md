@@ -664,10 +664,9 @@ Biblioteca local y lector en `src-tauri/src/manga/` y `src/screens/Manga.tsx` +
   `starts_in_secs`, `off`) existe aunque no haya sesión y viaja por
   `manga://clock` (`manga_clock_state` al cargar). Sus ajustes son un único
   componente (`MangaClockSettings`) que usan el menú y Ajustes → Lector de
-  manga. La etiqueta dice qué hace cada opción: una explicación solo va donde
-  la etiqueta no llega (qué es 0, que las series sin vincular siguen yendo a
-  Pendientes). Al añadir una opción, ninguna explicación que repita la
-  etiqueta. Los números (`NumberSetting`) guardan
+  manga. Sus explicaciones siguen la regla de no sobreexplicar (Reglas del
+  proyecto → Frontend): aquí solo qué es 0 y que las series sin vincular
+  siguen yendo a Pendientes. Los números (`NumberSetting`) guardan
   al salir, con Intro o 500 ms después de escribir: guardar en cada tecla o
   paso de un slider va a Rust y vuelve, y se nota. El tiempo de permanencia de una página se para con el reloj. La
   sesión (`MangaSession`, `pause` = `unfocused`/`idle`/`stopped`) viaja en
@@ -1073,6 +1072,12 @@ se encoló sin conexión celebra igual cuando por fin sale.
   (respuestas de la API que pasan como `Value`, objetos hechos con `json!`).
 - Los campos obligatorios de un log por tipo están en `src/lib/logRules.ts` y
   los usan el registro rápido y el editor de la cola (`LogForm`).
+- **No sobreexpliques la UI.** El título, la etiqueta o el propio control ya
+  dicen lo que hacen. Un texto de ayuda (subtítulo, hint, descripción) solo va
+  donde dice algo que no se puede deducir ni ver (qué significa 0, adónde va un
+  log). Nunca para repetir la etiqueta ni para describir un comportamiento
+  obvio, como qué filtros afectan a un gráfico. Vale para cualquier pantalla,
+  no solo Ajustes. En la duda, sin texto.
 - **Ningún texto visible se escribe a pelo.** Todo pasa por `useTranslation` y
   vive en `src/i18n/locales/en` y `.../es`; las dos carpetas tienen que tener
   exactamente las mismas claves (lo comprueba `npm run check:i18n` en el CI).

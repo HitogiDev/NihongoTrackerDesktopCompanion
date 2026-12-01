@@ -73,7 +73,7 @@ function Hero({ series, volumes, source, onLink }: { series: MangaSeries; volume
   return (
     <section className="surface relative isolate overflow-hidden">
       {/* The cover, blurred, behind everything: the page takes its colours. */}
-      <img src={cover} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-80 blur-3xl saturate-150" />
+      <img src={cover} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-80 blur-lg saturate-150" />
       <div className="absolute inset-0 -z-10 bg-linear-to-r from-base-100/95 via-base-100/70 to-base-100/25" />
       <div className="flex flex-col gap-6 p-6 sm:flex-row sm:items-end">
         <div data-hero-cover style={{ viewTransitionName: COVER_TRANSITION }} className="aspect-[2/3] w-36 shrink-0 overflow-hidden rounded-box shadow-lg ring-1 ring-base-content/10 sm:w-44">

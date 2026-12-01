@@ -144,8 +144,7 @@ export function ExtSetup({ status }: { status: ExtStatus }) {
   const percent = status.install && Number(status.install.total) > 0 ? Math.min(100, Math.round((Number(status.install.received) / Number(status.install.total)) * 100)) : 0;
 
   return (
-    <section className="surface relative isolate overflow-hidden">
-      <div className={`absolute -right-16 -top-16 -z-10 h-56 w-56 rounded-full blur-3xl ${MANGA.bgColor}`} aria-hidden="true" />
+    <section className="surface">
       <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-3">
           <span className={`grid h-12 w-12 place-items-center rounded-box ${MANGA.bgColor} ${MANGA.color}`}><Puzzle className="h-6 w-6" aria-hidden="true" /></span>
