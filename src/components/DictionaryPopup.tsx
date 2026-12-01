@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { emit, listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Plus, Volume2, X } from 'lucide-react';
+import { ArrowLeft, Plus, X } from 'lucide-react';
 import { StructuredContent, type Glossary, type LookupRequest } from '@nihongotracker/yomitan-content';
 import { Button } from './ui/Button';
 import type { DictionaryEntry } from '../lib/types';
@@ -376,16 +376,6 @@ export function DictionaryPopup({
           </Button>
         ) : null}
         <span className="min-w-0 flex-1 truncate text-sm text-base-content/60">{current.query}</span>
-        <Button
-          appearance="ghost"
-          size="sm"
-          shape="square"
-          className="text-base-content"
-          aria-label={t('audioUnavailable')}
-          disabled
-        >
-          <Volume2 className="h-4 w-4" />
-        </Button>
         <Button
           appearance="ghost"
           size="sm"
