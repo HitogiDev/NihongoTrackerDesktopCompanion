@@ -175,6 +175,8 @@
     "trackingRequired": "Activa el seguimiento y la detección de juegos o novelas visuales en Configuración para iniciar LunaHook.",
     "waiting": "Avanza el diálogo del juego. Aquí aparecerán los hooks detectados y sus muestras de texto.",
     "saved": "Hook guardado: {{code}}",
+    "helperMissing": "Falta el ayudante de LunaHook. Seguramente tu antivirus puso en cuarentena ntdc_game_hook.exe: restáuralo desde el historial del antivirus, excluye la carpeta de instalación de la app o reinstala.",
+    "helperBlocked": "Windows bloqueó el ayudante de LunaHook. Restaura ntdc_game_hook.exe desde el historial del antivirus y excluye la carpeta de instalación de la app.",
     "status": {
       "inactive": "LunaHook está inactivo.",
       "starting": "Conectando LunaHook al juego...",
