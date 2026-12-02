@@ -29,6 +29,10 @@ target_compile_definitions(ntdc_game_hook PRIVATE UNICODE _UNICODE NOMINMAX WIN3
 if(MSVC)
   target_compile_options(ntdc_game_hook PRIVATE /W4 /utf-8)
   target_link_libraries(ntdc_game_hook PRIVATE kernel32)
+  # Reproducible: the same source gives the same bytes in every release (no
+  # link timestamp, no build path), so a false-positive submission to
+  # Microsoft and the reputation of the file survive version bumps.
+  target_link_options(ntdc_game_hook PRIVATE /Brepro /PDBALTPATH:%_PDB%)
 else()
   target_compile_options(ntdc_game_hook PRIVATE -Wall -Wextra -Wpedantic -Wno-cast-function-type)
   target_link_options(ntdc_game_hook PRIVATE -static -static-libgcc -static-libstdc++)

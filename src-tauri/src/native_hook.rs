@@ -164,9 +164,9 @@ impl NativeGameHookManager {
             set_error(
                 &mut inner,
                 &target,
-                &format!(
-                    "Native hook helper for {arch} is missing. Build with the Windows C++ tools."
-                ),
+                // Code, not prose: the UI translates it. In an installed
+                // copy the usual cause is antivirus quarantining the helper.
+                "helper-missing",
             );
             return;
         };
@@ -200,11 +200,13 @@ impl NativeGameHookManager {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => {
-                set_error(
-                    &mut inner,
-                    &target,
-                    &format!("Could not start native hook helper: {error}"),
-                );
+                // 5 = access denied, 225 = ERROR_VIRUS_INFECTED, 2/3 = the
+                // file vanished between the check and the launch.
+                let message = match error.raw_os_error() {
+                    Some(2 | 3 | 5 | 225) => "helper-blocked".to_string(),
+                    _ => format!("Could not start native hook helper: {error}"),
+                };
+                set_error(&mut inner, &target, &message);
                 return;
             }
         };

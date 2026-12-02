@@ -16,7 +16,11 @@ export function NativeHookChoices({ status, title, selected, onSelect, enable, t
     <div className="surface-muted mb-4 space-y-2 p-3 text-sm" role="status">
       {(title || status?.exe) && <p className="font-medium">{title || status?.exe}</p>}
       <p>{t(`hookSelection.status.${status?.phase ?? 'inactive'}`)}</p>
-      {status?.message && <p className="break-words text-error">{status.message}</p>}
+      {status?.message && <p className="break-words text-error">{
+        status.message === 'helper-missing' || status.message === 'helper-blocked'
+          ? t(`hookSelection.${status.message === 'helper-missing' ? 'helperMissing' : 'helperBlocked'}`)
+          : status.message
+      }</p>}
       {!status && !title && <p>{t('hookSelection.noGame')}</p>}
       {enable && <Button size="sm" loading={enable.busy} disabled={enable.disabled} onClick={enable.onClick}>{t('hookSelection.enable')}</Button>}
       {trackingRequired && <p>{t('hookSelection.trackingRequired')}</p>}
