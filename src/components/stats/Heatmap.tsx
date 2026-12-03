@@ -56,6 +56,9 @@ export function Heatmap({ weeks, days, today, label }: {
     ?? (index === 0 && !weeks.slice(1, 3).some(startsMonth) ? week.find((key) => key !== null) ?? null : null));
   // A full week, whose days name the rows.
   const rows = weeks.find((week) => week.every((key) => key !== null)) ?? [];
+  // A name over one of the last columns runs past the grid; leave it room, or
+  // the scroller below sees overflow and shows a scrollbar for a few pixels.
+  const tail = months[weeks.length - 1] ? 'pr-5' : months[weeks.length - 2] ? 'pr-2' : '';
 
   return (
     <div className="min-w-0">
@@ -66,7 +69,7 @@ export function Heatmap({ weeks, days, today, label }: {
             <span key={row}>{key && row % 2 === 0 ? formatDay(key, { weekday: 'short' }) : ''}</span>
           ))}
         </div>
-        <div role="group" aria-label={label} className="flex gap-[3px]" onKeyDown={onKeyDown} onMouseLeave={tooltip.hide}>
+        <div role="group" aria-label={label} className={`flex gap-[3px] ${tail}`} onKeyDown={onKeyDown} onMouseLeave={tooltip.hide}>
           {weeks.map((week, column) => {
             const month = months[column];
             return (

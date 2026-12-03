@@ -49,6 +49,7 @@ import { MpvSetupPrompt, needsMpvSetup } from '../components/MpvSetup';
 import { useQuickLogStore } from '../store/useQuickLogStore';
 import { toast } from '../store/useToastStore';
 import { ActivityOverview } from '../components/stats/ActivityOverview';
+import { USER_STATS_KEY } from '../hooks/useUserStats';
 import { SocialActivityFeed } from '../components/SocialActivityFeed';
 import { FriendsImmersing } from '../components/FriendsImmersing';
 
@@ -107,6 +108,11 @@ export default function Dashboard() {
     try {
       await ipc.flushOutbox();
       await refreshConnection();
+      // Logs made on the web or the phone never pass through the outbox, so
+      // nothing else would tell these to ask the server again.
+      for (const key of [USER_STATS_KEY, 'streak', 'today-summary', 'recent-logs']) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
       if (useAppStore.getState().online === false) toast.warning(t('toast.syncOffline'));
       else toast.success(t('toast.synced'));
     } catch (error) {

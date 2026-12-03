@@ -37,6 +37,7 @@ export default function Queue() {
   const { t } = useTranslation(['queue', 'common']);
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [discarding, setDiscarding] = useState<PendingItem | null>(null);
 
   const pending = useQuery({ queryKey: ['pending'], queryFn: ipc.listPending });
   const outbox = useQuery({ queryKey: ['outbox'], queryFn: ipc.listOutbox });
@@ -75,7 +76,10 @@ export default function Queue() {
 
   const discard = useMutation({
     mutationFn: (id: string) => ipc.discardPending(id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['pending'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pending'] });
+      setDiscarding(null);
+    },
   });
 
   const flush = useMutation({
@@ -128,7 +132,7 @@ export default function Queue() {
               key={item.id}
               item={item}
               onLog={() => setEditing({ kind: 'pending', id: item.id, payload: item.payload })}
-              onDiscard={() => discard.mutate(item.id)}
+              onDiscard={() => { discard.reset(); setDiscarding(item); }}
               busy={confirm.isPending || discard.isPending}
             />
           ))}
@@ -246,6 +250,32 @@ export default function Queue() {
         saving={confirm.isPending || updateOutbox.isPending}
         saveError={editing?.kind === 'outbox' ? updateOutbox.error : confirm.error}
       />
+
+      <Modal
+        open={discarding !== null}
+        size="sm"
+        onClose={() => { if (!discard.isPending) setDiscarding(null); }}
+        title={t('discardConfirm.title')}
+        actions={
+          <>
+            <Button appearance="ghost" disabled={discard.isPending} onClick={() => setDiscarding(null)}>
+              {t('common:cancel')}
+            </Button>
+            <Button
+              variant="error"
+              loading={discard.isPending}
+              onClick={() => { if (discarding) discard.mutate(discarding.id); }}
+            >
+              {t('discard')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          {t('discardConfirm.body', { title: discarding?.payload.mediaTitle || discarding?.payload.description || '' })}
+        </p>
+        {discard.error ? <p className="mt-2 text-sm text-error">{String(discard.error)}</p> : null}
+      </Modal>
     </Page>
   );
 }

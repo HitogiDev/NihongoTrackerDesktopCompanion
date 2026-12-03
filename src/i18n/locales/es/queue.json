@@ -8,6 +8,10 @@
   "unlinked": "Sin vincular",
   "log": "Registrar",
   "discard": "Descartar",
+  "discardConfirm": {
+    "title": "¿Descartar este registro?",
+    "body": "{{title}} no se registrará. No se puede deshacer."
+  },
   "outbox": "Cola de envío",
   "outboxQueued": "En cola",
   "attempts": "{{count}} intento",
