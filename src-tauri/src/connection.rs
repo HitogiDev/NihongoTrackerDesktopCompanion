@@ -76,6 +76,9 @@ pub async fn check(app: &AppHandle) -> Value {
                 } else {
                     drop(current);
                 }
+                // The same answer the streak reads: a check (the Sync button)
+                // is also a fresh streak, without asking twice.
+                crate::streak::store(&state, &user).await;
                 json!({ "ok": true, "user": user })
             }
             None => {

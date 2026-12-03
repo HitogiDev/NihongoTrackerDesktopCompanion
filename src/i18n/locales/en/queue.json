@@ -8,6 +8,10 @@
   "unlinked": "Not linked",
   "log": "Log",
   "discard": "Discard",
+  "discardConfirm": {
+    "title": "Discard this log?",
+    "body": "{{title}} won't be logged. This can't be undone."
+  },
   "outbox": "Send queue",
   "outboxQueued": "Queued",
   "attempts": "{{count}} attempt",

@@ -268,7 +268,13 @@ para que no se desvíe.
   dispararla, porque el log pudo entrar desde la web o el móvil.
 - Presupuesto de red: `streak::budget` decide la antigüedad admisible —5 min
   dentro de la ventana, 1 h fuera— y **todo** el mundo pide por `streak::refresh`,
-  incluida la UI, así que abrir el dashboard no gasta peticiones extra.
+  incluida la UI, así que abrir el dashboard no gasta peticiones extra. La
+  comprobación de conexión (el botón Sincronizar) usa la misma respuesta de
+  `auth/verify` y la guarda como racha (`streak::store`), y entregar un log la
+  marca vieja (`streak::mark_stale`): la siguiente consulta pregunta aunque el
+  presupuesto diga que no. Sincronizar invalida además las consultas que salen
+  del servidor (estadísticas, racha, hoy, últimos logs): un log hecho en la web
+  no pasa por el outbox y nada más avisaría.
 - Un 401 apaga el bucle (`streak_auth_failed`) y emite `streak://auth-required`;
   sólo `save_settings` lo rearma. Nada de reintentar una clave revocada.
 - La notificación es accionable en Windows y Linux: el plugin de Tauri no expone

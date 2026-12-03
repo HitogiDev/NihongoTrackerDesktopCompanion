@@ -21,8 +21,9 @@ export function ActivityOverview() {
   const [ref, width] = useElementWidth<HTMLElement>();
   const days = useMemo(() => dailyTotals(query.data?.statsByType ?? []), [query.data]);
   const today = account.today(query.data?.timezone);
-  // A column is 15 px; the weekday names and the card's padding take about 76.
-  const count = Math.min(MAX_WEEKS, Math.max(MIN_WEEKS, Math.floor((width - 76) / 15)));
+  // A column is 15 px; the weekday names, the card's padding and room for a
+  // month name over the last column take about 96.
+  const count = Math.min(MAX_WEEKS, Math.max(MIN_WEEKS, Math.floor((width - 96) / 15)));
   const weeks = useMemo(() => heatmapWeeks(today, count, account.weekStartsOn), [today, count, account.weekStartsOn]);
   const summary = useMemo(
     () => summarizeDays(days, weeks.flat().filter((key): key is string => key !== null)),

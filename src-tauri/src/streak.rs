@@ -302,13 +302,7 @@ pub async fn refresh(app: &AppHandle, max_age: Duration) -> Result<Option<Streak
 
     let client = state.client().await;
     match client.verify().await {
-        Ok(body) => {
-            let status = status_from_verify(&body, Utc::now());
-            let mut cache = state.streak.write().await;
-            cache.status = Some(status.clone());
-            cache.fetched_at = Some(Instant::now());
-            Ok(Some(status))
-        }
+        Ok(body) => Ok(Some(store(&state, &body).await)),
         Err(err) => {
             // A revoked key never fixes itself: stop the loop and send the user
             // to re-authenticate instead of retrying for the rest of the day.
@@ -319,6 +313,22 @@ pub async fn refresh(app: &AppHandle, max_age: Duration) -> Result<Option<Streak
             Err(err)
         }
     }
+}
+
+/// Keep an `auth/verify` answer as the current streak, whoever asked for it.
+pub async fn store(state: &AppState, body: &Value) -> StreakStatus {
+    let status = status_from_verify(body, Utc::now());
+    let mut cache = state.streak.write().await;
+    cache.status = Some(status.clone());
+    cache.fetched_at = Some(Instant::now());
+    status
+}
+
+/// A log just reached the server, so the cached streak may be behind: the next
+/// `refresh` asks again whatever the budget says. The old answer stays as a
+/// fallback until then.
+pub async fn mark_stale(app: &AppHandle) {
+    app.state::<AppState>().streak.write().await.fetched_at = None;
 }
 
 /// How stale an answer may be right now: tight inside the risk window, lazy
