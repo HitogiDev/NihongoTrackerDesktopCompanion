@@ -1,6 +1,6 @@
 [package]
 name = "nt-companion"
-version = "0.3.2"
+version = "0.3.3"
 description = "NihongoTracker Desktop Companion"
 authors = ["HitogiDev"]
 edition = "2021"
