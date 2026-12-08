@@ -42,6 +42,18 @@ jobs:
           app=$({ grep '^\* ' notes.md || true; } \
             | { grep -v 'made their first contribution' || true; } \
             | sed -E 's/^\* (.*) by @[^ ]+ in https:[^ ]+$/- \1/')
+          # Commits pushed straight to main have no PR. Then the message of
+          # the annotated tag gives the notes.
+          if [ -z "$app" ]; then
+            git fetch --force origin "refs/tags/$tag:refs/tags/$tag" || true
+            if [ "$(git cat-file -t "$tag" 2>/dev/null)" = tag ]; then
+              app=$(git tag -l --format='%(contents)' "$tag" | sed -e '/^-----BEGIN/,$d')
+            fi
+            if [ -n "$app" ]; then
+              { echo "## What's changed"; echo; echo "$app"; echo; cat notes.md; } > notes.full.md
+              mv notes.full.md notes.md
+            fi
+          fi
           {
             echo "tag=$tag"
             echo "app<<NOTES_EOF"
