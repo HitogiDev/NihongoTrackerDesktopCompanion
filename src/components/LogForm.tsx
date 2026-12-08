@@ -9,6 +9,7 @@ import { getMediaTypeClasses } from '../constants/mediaColors';
 import { ipc } from '../lib/ipc';
 import type { MediaHit } from '../lib/types';
 import { LOG_TYPES, SEARCHABLE, missing, ruleFor, toPayload, type LogDraft } from '../lib/logRules';
+import { VnRouteField } from './VnRouteField';
 
 /**
  * Every field of a log, shared by the quick-log modal and the queue editor so
@@ -42,7 +43,9 @@ export function LogForm({
   const type = getMediaTypeClasses(draft.type);
   const set = (patch: Partial<LogDraft>) => {
     setEdited(true);
-    onChange({ ...draft, ...patch });
+    // A route belongs to one VN: another work drops the route and its hint.
+    const moved = patch.mediaId !== undefined && patch.mediaId !== draft.mediaId;
+    onChange({ ...draft, ...(moved ? { route: '', routeHint: null } : {}), ...patch });
   };
   const showProblem = edited || draft.mediaTitle.trim() !== '';
 
@@ -127,6 +130,16 @@ export function LogForm({
               <X className="w-3 h-3" />
             </Button>
           </div>
+        ) : null}
+
+        {draft.type === 'vn' && draft.mediaId ? (
+          <VnRouteField
+            mediaId={draft.mediaId}
+            hint={draft.routeHint}
+            value={draft.route}
+            active={active}
+            onChange={(route) => onChange({ ...draft, route })}
+          />
         ) : null}
 
         <div className="grid grid-cols-2 gap-3">

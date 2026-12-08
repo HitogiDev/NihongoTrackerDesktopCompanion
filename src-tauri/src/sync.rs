@@ -388,6 +388,33 @@ pub fn merge_anime_episode(existing: &Value, next: &Value) -> Option<Value> {
 }
 
 /// Send one queued item. `Ok(())` means it left the machine.
+/// Whether the server rejected only the route of a log.
+fn route_rejected(err: &ApiError) -> bool {
+    matches!(err, ApiError::Http { status: 400, code: Some(code), .. } if code.starts_with("vnRoute."))
+}
+
+/// Sends a log with the route of its `_route` hint when one resolves. The
+/// route never costs the log: a failed lookup sends it without one, and a
+/// rejected route is retried once without it. The retry uses the same
+/// `Idempotency-Key`, which is safe because the rejected request created
+/// nothing.
+async fn create_log_with_route(client: &crate::api::ApiClient, mut value: Value, id: &str) -> Result<Value, ApiError> {
+    if value.get("vnRoute").is_none() {
+        if let Some(route) = crate::vn_routes::resolve_for_log(client, &value).await {
+            value["vnRoute"] = json!(route);
+        }
+    }
+    match client.create_log(&value, id).await {
+        Err(err) if value.get("vnRoute").is_some() && route_rejected(&err) => {
+            if let Some(obj) = value.as_object_mut() {
+                obj.remove("vnRoute");
+            }
+            client.create_log(&value, id).await
+        }
+        result => result,
+    }
+}
+
 async fn deliver(app: &AppHandle, id: &str, kind: &str, payload: &str) -> Result<(), ApiError> {
     let state = app.state::<AppState>();
     let client = state.client().await;
@@ -395,7 +422,7 @@ async fn deliver(app: &AppHandle, id: &str, kind: &str, payload: &str) -> Result
 
     match kind {
         "log" => {
-            let created = client.create_log(&value, id).await?;
+            let created = create_log_with_route(&client, value, id).await?;
             crate::local_stats::log_delivered(app);
             crate::streak::mark_stale(app).await;
             // The server answers with the celebration payload (XP, level-up,
@@ -481,6 +508,9 @@ pub async fn flush(app: &AppHandle) {
                     if let Ok(payload) = serde_json::from_str(&item.payload) {
                         crate::text_cache::log_delivered(app, &payload).await;
                     }
+                    // Only logs NihongoTracker accepted go to Jiten, and only
+                    // with the integration on (it checks).
+                    crate::jiten::mirror::enqueue(app, &item.id, &item.payload).await;
                 } else if item.kind == "texthooker_history" {
                     if let Ok(payload) = serde_json::from_str::<Value>(&item.payload) {
                         if let Some(id) = payload.get("contentId").and_then(Value::as_str) {

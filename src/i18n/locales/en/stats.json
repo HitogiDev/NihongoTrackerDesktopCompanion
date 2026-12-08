@@ -93,17 +93,35 @@
     "day": "{{xp}} XP · {{time}} · {{count}} log",
     "day_other": "{{xp}} XP · {{time}} · {{count}} logs",
     "year": "Year",
-    "yearTitle": "Year in days"
+    "yearTitle": "Year in days",
+    "started": "started a work",
+    "finished": "finished a work",
+    "startedOn": "Started: {{works}}",
+    "finishedOn": "Finished: {{works}}",
+    "markColors": "Colors of the media",
+    "startedLabel": "Started",
+    "finishedLabel": "Finished",
+    "untitled": "Untitled work",
+    "chars": "{{value}} character",
+    "chars_other": "{{value}} characters",
+    "episodes": "{{value}} episode",
+    "episodes_other": "{{value}} episodes",
+    "logs": "{{count}} log",
+    "logs_other": "{{count}} logs",
+    "moreWorks": "{{count}} more work",
+    "moreWorks_other": "{{count}} more works"
   },
   "home": {
     "title": "Immersion",
-    "scope": "last {{count}} week",
-    "scope_other": "last {{count}} weeks",
     "more": "All stats",
-    "activeDays": "Active days",
-    "time": "Time",
-    "xp": "XP",
-    "bestDay": "Best day (XP)"
+    "daysYear_one": "{{count}} day in the last year",
+    "daysYear_other": "{{count}} days in the last year",
+    "daysWeeks_one": "{{count}} day in {{weeks}} weeks",
+    "daysWeeks_other": "{{count}} days in {{weeks}} weeks",
+    "streak_one": "streak: {{count}} day",
+    "streak_other": "streak: {{count}} days",
+    "best_one": "best: {{count}} day",
+    "best_other": "best: {{count}} days"
   },
   "hints": {
     "chars": "Characters in {{types}} logs",
@@ -163,5 +181,15 @@
     "missing": "There is no offline copy yet. It downloads the next time there is a connection.",
     "enable": "Turn on offline stats to see them without a connection.",
     "openSettings": "Open Settings"
+  },
+  "recap": {
+    "title": "This week",
+    "days_one": "Day {{count}} of 7",
+    "days_other": "Day {{count}} of 7",
+    "time": "Immersion time",
+    "chars": "Characters",
+    "xp": "XP",
+    "vsLast": "{{percent}}% vs. all of last week",
+    "noBase": "Nothing logged last week"
   }
 }

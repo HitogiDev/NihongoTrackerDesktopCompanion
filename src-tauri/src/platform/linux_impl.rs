@@ -133,7 +133,7 @@ fn window_title(x: &X11, window: Window) -> String {
 
 fn info(x: &X11, window: Window) -> Option<WindowInfo> {
     let pid = window_pid(x, window)?;
-    Some(WindowInfo { pid, title: window_title(x, window), process: String::new() })
+    Some(WindowInfo { pid, title: window_title(x, window), process: String::new(), class: String::new() })
 }
 
 fn active_window(x: &X11) -> Option<Window> {
@@ -230,4 +230,21 @@ fn idle_millis() -> Option<u64> {
 
 pub fn idle_seconds() -> u64 {
     idle_millis().unwrap_or(0) / 1000
+}
+
+/// Native, Flatpak and the legacy `~/.steam` link.
+pub fn steam_roots() -> Vec<std::path::PathBuf> {
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return Vec::new() };
+    let mut roots: Vec<std::path::PathBuf> = [
+        home.join(".local/share/Steam"),
+        home.join(".steam/steam"),
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+    ]
+    .into_iter()
+    .filter(|p| p.is_dir())
+    .filter_map(|p| p.canonicalize().ok())
+    .collect();
+    roots.sort();
+    roots.dedup();
+    roots
 }

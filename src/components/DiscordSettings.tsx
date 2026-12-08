@@ -7,6 +7,7 @@ import { Button } from './ui/Button';
 import { Toggle } from './ui/Field';
 import { SectionTitle } from './ui/Page';
 import { MediaSearchModal } from './MediaSearchModal';
+import { DiscordPresenceBuilder } from './DiscordPresenceBuilder';
 import { events, ipc } from '../lib/ipc';
 import { formatClock } from '../lib/format';
 import type { BlacklistEntry, DiscordDecision, Settings } from '../lib/types';
@@ -104,6 +105,11 @@ export function DiscordSettings({
           onChange={(v) => onChange({ discord_profile_button: v })}
         />
 
+        <DiscordPresenceBuilder
+          template={settings.discord_template}
+          onChange={(discord_template) => onChange({ discord_template })}
+        />
+
         <div className="p-3 space-y-2">
           <p className="text-sm font-medium">{t('preview.title')}</p>
           <PresenceCard decision={decision} />
@@ -137,6 +143,7 @@ export function DiscordSettings({
                   key: process.trim().toLowerCase(),
                   kind: 'process',
                   label: process.trim(),
+                  mode: 'block',
                 })
               }
             >
@@ -161,6 +168,23 @@ export function DiscordSettings({
                       {t(`blacklist.kind.${entry.kind}`)} · {entry.key}
                     </span>
                   </span>
+                  <div className="join shrink-0" role="group" aria-label={t('blacklist.modeLabel')}>
+                    {(['block', 'generic'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={entry.mode === mode}
+                        className={
+                          entry.mode === mode
+                            ? 'join-item btn btn-primary btn-xs'
+                            : 'join-item btn btn-outline btn-xs'
+                        }
+                        onClick={() => entry.mode !== mode && add.mutate({ ...entry, mode })}
+                      >
+                        {t(`blacklist.mode.${mode}`)}
+                      </button>
+                    ))}
+                  </div>
                   <Button
                     size="xs"
                     appearance="ghost"
@@ -185,6 +209,7 @@ export function DiscordSettings({
             key: hit.contentId,
             kind: 'media',
             label: hit.title.contentTitleRomaji || hit.title.contentTitleNative,
+            mode: 'block',
           })
         }
       />

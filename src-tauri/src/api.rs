@@ -189,12 +189,30 @@ impl ApiClient {
     /// `key` is the outbox id: the backend answers a repeated key with the log
     /// it already created, so a retry after a lost response can't duplicate it.
     pub async fn create_log(&self, payload: &Value, key: &str) -> Result<Value> {
+        // `_jiten` is the episode hint kept for the Jiten mirror, not the API's.
+        let mut payload = payload.clone();
+        if let Some(obj) = payload.as_object_mut() {
+            obj.remove("_jiten");
+            obj.remove("_route");
+        }
         let req = self.auth(
             self.http
                 .post(self.url("logs"))
                 .header("Idempotency-Key", key)
-                .json(payload),
+                .json(&payload),
         )?;
+        self.send(req).await
+    }
+
+    /// `GET /api/vn-routes/media/:mediaId`: characters and routes of a VN.
+    pub async fn vn_routes(&self, media_id: &str) -> Result<Value> {
+        let req = self.auth(self.http.get(self.url(&format!("vn-routes/media/{media_id}"))))?;
+        self.send(req).await
+    }
+
+    /// `POST /api/vn-routes/media/:mediaId`. The answer has `routeId`.
+    pub async fn create_vn_route(&self, media_id: &str, body: &Value) -> Result<Value> {
+        let req = self.auth(self.http.post(self.url(&format!("vn-routes/media/{media_id}"))).json(body))?;
         self.send(req).await
     }
 
@@ -356,6 +374,13 @@ impl ApiClient {
 
     pub async fn get_session(&self, content_id: &str) -> Result<Value> {
         let req = self.auth(self.http.get(self.url(&format!("texthooker/{content_id}"))))?;
+        self.send(req).await
+    }
+
+    /// `GET /api/users/:username/immersionlist`: the works of the account by
+    /// type, with their status and totals.
+    pub async fn immersion_list(&self, username: &str) -> Result<Value> {
+        let req = self.auth(self.http.get(self.url(&format!("users/{username}/immersionlist"))))?;
         self.send(req).await
     }
 

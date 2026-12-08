@@ -65,6 +65,9 @@ export interface LogDraft {
   pages: string;
   /** `datetime-local` value, empty for "now". */
   date: string;
+  /** VN logs: a route ID, `none`, or empty to keep the hint of `routeHint`. */
+  route: string;
+  routeHint: LogPayload['_route'] | null;
 }
 
 export const EMPTY_DRAFT: LogDraft = {
@@ -78,6 +81,8 @@ export const EMPTY_DRAFT: LogDraft = {
   chars: '',
   pages: '',
   date: '',
+  route: '',
+  routeHint: null,
 };
 
 /** `YYYY-MM-DDTHH:mm` in local time, what `<input type="datetime-local">` takes. */
@@ -108,6 +113,8 @@ export function draftFromPayload(payload: LogPayload): LogDraft {
     chars: text(payload.chars),
     pages: text(payload.pages),
     date: toLocalInput(payload.date),
+    route: payload.vnRoute ?? '',
+    routeHint: payload._route ?? null,
   };
 }
 
@@ -128,6 +135,8 @@ export function toPayload(draft: LogDraft, now = new Date()): LogPayload {
     date: (Number.isNaN(date.getTime()) ? now : date).toISOString(),
   };
   if (mediaId) payload.mediaId = mediaId;
+  if (draft.type === 'vn' && mediaId && draft.route === 'none') payload._route = null;
+  else if (draft.type === 'vn' && mediaId && draft.route) payload.vnRoute = draft.route;
   for (const field of ruleFor(draft.type).fields) {
     const value = amount(draft[field]);
     if (value !== undefined) payload[field] = value;

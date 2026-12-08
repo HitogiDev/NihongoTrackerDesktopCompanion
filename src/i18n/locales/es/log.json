@@ -20,5 +20,13 @@
   },
   "search": "Buscar obra",
   "date": "Fecha",
-  "dateHint": "Hora local."
+  "dateHint": "Hora local.",
+  "route": {
+    "label": "Ruta",
+    "none": "Sin ruta",
+    "common": "Ruta común",
+    "detected": "Desde la ventana: {{route}}",
+    "create": "Nueva: {{name}}",
+    "disputed": "{{route}} (en disputa)"
+  }
 }

@@ -23,6 +23,9 @@ pub struct WindowInfo {
     pub title: String,
     /// Executable name, lowercased (e.g. `mpv.exe`). Filled in by the caller.
     pub process: String,
+    /// Window class name (Windows only, empty elsewhere). Engine recognition
+    /// uses it as a hint (`engines::detect`).
+    pub class: String,
 }
 
 /// A player that publishes its state on the desktop's media bus (MPRIS on
@@ -121,6 +124,10 @@ use stub as imp;
 /// (and removed when disarmed); while `blocking` new Ctrl presses do not reach
 /// any application. A no-op where `Capabilities::ctrl_shield` is false.
 pub use imp::{capabilities, foreground_window, game_window_center, idle_seconds, shield_ctrl, visible_windows};
+
+/// The folders where Steam is installed, for its app manifests (`steam.rs`).
+/// Empty when Steam is not found.
+pub use imp::steam_roots;
 
 /// Starts a child process without a window (the managed Suwayomi-Server's
 /// Java): `CREATE_NO_WINDOW` on Windows, nothing elsewhere.

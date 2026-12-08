@@ -26,14 +26,40 @@
     }
   },
   "blacklist": {
-    "title": "No mostrar nunca",
-    "hint": "Con estas no se publica nada, ni siquiera la actividad genérica.",
+    "title": "Privacidad por obra",
+    "hint": "Ocultar no publica nada. Genérica muestra la actividad sin título ni portada.",
     "addMedia": "Añadir una obra",
     "processPlaceholder": "juego.exe o mpv",
     "empty": "Todavía no hay nada oculto.",
     "kind": {
       "media": "Obra",
       "process": "Programa"
+    },
+    "modeLabel": "Qué publicar",
+    "mode": {
+      "block": "Ocultar",
+      "generic": "Genérica"
     }
+  },
+  "builder": {
+    "enable": "Líneas de presencia propias",
+    "enableHint": "Las obras adultas, sin resolver y privadas mantienen la presencia genérica.",
+    "line": {
+      "details": "Primera línea",
+      "state": "Segunda línea",
+      "large_text": "Texto de la portada"
+    },
+    "variables": "Variables (una vacía quita su parte de la línea)",
+    "var": {
+      "activity": "\"Leyendo <título>\", \"Viendo <título>\"",
+      "title": "Título de la obra",
+      "section": "Capítulo o ruta del título de la ventana",
+      "progress": "La segunda línea por defecto",
+      "chars": "Caracteres de esta sesión",
+      "lines": "Líneas de esta sesión",
+      "episode": "Número de episodio",
+      "pages": "Páginas de manga de esta sesión"
+    },
+    "reset": "Restaurar las líneas por defecto"
   }
 }

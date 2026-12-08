@@ -59,6 +59,7 @@ import type { NativeHookCandidate } from './bindings/NativeHookCandidate';
 import type { NativeHookTextFilters } from './bindings/NativeHookTextFilters';
 import type { ParsedAnime } from './bindings/ParsedAnime';
 import type { ProcessEntry } from './bindings/ProcessEntry';
+import type { ProgramGuess } from './bindings/ProgramGuess';
 import type { PageFit } from './bindings/PageFit';
 import type { ReaderBackground } from './bindings/ReaderBackground';
 import type { ReaderLayout } from './bindings/ReaderLayout';
@@ -143,6 +144,7 @@ export type {
   NativeHookTextFilters,
   ParsedAnime,
   ProcessEntry,
+  ProgramGuess,
   PageFit,
   ReaderBackground,
   ReaderLayout,
@@ -372,6 +374,25 @@ export interface UserStats {
 }
 
 export type { LocalStatsStatus } from './bindings/LocalStatsStatus';
+export type { DetectedWork } from './bindings/DetectedWork';
+export type { LinkMedia } from './bindings/LinkMedia';
+export type { RouteChoices } from './bindings/RouteChoices';
+export type { RouteView } from './bindings/RouteView';
+export type { PresenceTemplate } from './bindings/PresenceTemplate';
+export type { FilledLines } from './bindings/FilledLines';
+export type { Screenshot } from './bindings/Screenshot';
+export type { LocaleTools } from './bindings/LocaleTools';
+export type { LibraryProgress } from './bindings/LibraryProgress';
+export type { WorkProgress } from './bindings/WorkProgress';
+export type { WhatsNew } from './bindings/WhatsNew';
+export type { JitenAction } from './bindings/JitenAction';
+export type { JitenMeaning } from './bindings/JitenMeaning';
+export type { JitenParse } from './bindings/JitenParse';
+export type { JitenStatus } from './bindings/JitenStatus';
+export type { JitenStudyDeck } from './bindings/JitenStudyDeck';
+export type { JitenToken } from './bindings/JitenToken';
+export type { JitenWord } from './bindings/JitenWord';
+export type { JitenWordState } from './bindings/JitenWordState';
 
 export interface ConnectionStatus {
   ok: boolean;
@@ -412,6 +433,13 @@ export interface LogPayload {
   chars?: number;
   pages?: number;
   date?: string;
+  /** The ID of a route of the VN (`/api/vn-routes`). */
+  vnRoute?: string;
+  /**
+   * Local only: the route read from the window title (`vn_routes::hint_to_payload`),
+   * resolved when the log is sent. `null` from the UI drops it.
+   */
+  _route?: { kind: 'common' | 'true' | 'named'; name?: string } | null;
   _detected?: {
     episode?: number | null;
     /** Every episode a merged queue row covers (`sync::merge_anime_episode`). */

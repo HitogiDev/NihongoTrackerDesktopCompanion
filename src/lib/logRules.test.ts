@@ -94,3 +94,15 @@ describe('draftFromPayload', () => {
     expect(missing({ ...draftUnlinked, pages: '' })).toBe('any');
   });
 });
+
+describe('vn routes', () => {
+  it('sends a chosen route, drops the hint for none, and keeps it when empty', () => {
+    const vn = draft({ type: 'vn', mediaTitle: 'AIR', mediaId: 'v36', chars: '100' });
+    expect(toPayload({ ...vn, route: 'r1' }).vnRoute).toBe('r1');
+    expect(toPayload({ ...vn, route: 'none' })).toHaveProperty('_route', null);
+    const kept = toPayload(vn);
+    expect(kept.vnRoute).toBeUndefined();
+    expect(kept).not.toHaveProperty('_route');
+    expect(toPayload({ ...vn, type: 'anime', route: 'r1' }).vnRoute).toBeUndefined();
+  });
+});

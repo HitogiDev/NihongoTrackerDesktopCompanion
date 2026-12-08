@@ -1,0 +1,47 @@
+{
+  "title": "Capturas",
+  "captureIn": "Capturar en {{count}} s",
+  "countdown": "Cambia al juego… {{count}}",
+  "taken": "Captura guardada.",
+  "shortcut": "Atajo de captura",
+  "shortcutHint": "Captura la ventana activa desde cualquier programa. Vacío lo desactiva.",
+  "work": "Obra",
+  "allWorks": "Todas las obras",
+  "open": "Editar la captura de {{title}} a las {{time}}",
+  "delete": "Borrar captura",
+  "loadFailed": "No se pudieron cargar las capturas.",
+  "empty": "Aún no hay capturas",
+  "emptyHint": "Elige un atajo y púlsalo en el juego, o usa el botón de captura.",
+  "editor": {
+    "tools": "Herramientas de edición",
+    "tool": {
+      "crop": "Recortar",
+      "blur": "Difuminar",
+      "text": "Texto"
+    },
+    "text": "Texto que colocar",
+    "textPlaceholder": "Escribe y haz clic en la imagen",
+    "typeFirst": "Escribe primero el texto y luego haz clic donde va.",
+    "color": "Color del texto",
+    "undo": "Deshacer",
+    "canvas": "Captura que editar",
+    "format": "Formato",
+    "limit": "Límite de tamaño",
+    "noLimit": "Sin límite de tamaño",
+    "maxSize": "Hasta {{size}} MB",
+    "copy": "Copiar",
+    "export": "Exportar",
+    "saved": "Imagen exportada.",
+    "copied": "Imagen copiada.",
+    "tooLarge": "Exportada, pero sigue pasando de {{size}} MB.",
+    "exportFailed": "No se pudo exportar la imagen: {{error}}"
+  },
+  "errors": {
+    "noWindow": "No hay ninguna ventana activa que capturar.",
+    "ownWindow": "La ventana del companion estaba delante. Cambia primero al juego.",
+    "captureFailed": "No se pudo capturar esta ventana.",
+    "notFound": "Falta el archivo de esta captura.",
+    "exportType": "Exporta como PNG, JPEG o WebP.",
+    "shortcut": "No se pudo registrar el atajo \"{{shortcut}}\". Puede que otro programa lo use."
+  }
+}

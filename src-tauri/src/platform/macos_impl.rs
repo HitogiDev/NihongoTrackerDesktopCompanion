@@ -101,7 +101,7 @@ fn windows() -> Vec<Entry> {
                 .and_then(|value| value.downcast::<CFDictionary>())
                 .and_then(|rect| CGRect::from_dict_representation(&rect));
             Some(Entry {
-                info: WindowInfo { pid, title, process: String::new() },
+                info: WindowInfo { pid, title, process: String::new(), class: String::new() },
                 layer: number(&dict, &layer_key).unwrap_or(0),
                 bounds,
             })
@@ -140,4 +140,12 @@ pub fn game_window_center(pid: u32) -> Option<(f64, f64)> {
 pub fn idle_seconds() -> u64 {
     let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT_EVENT) };
     if seconds.is_finite() && seconds > 0.0 { seconds as u64 } else { 0 }
+}
+
+pub fn steam_roots() -> Vec<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join("Library/Application Support/Steam"))
+        .filter(|p| p.is_dir())
+        .into_iter()
+        .collect()
 }

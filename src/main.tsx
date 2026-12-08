@@ -13,6 +13,7 @@ import './index.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { installDesktopBehavior } from './lib/desktop';
 import { TextMenu } from './components/TextMenu';
+import { JitenWordStyle } from './components/jiten/JitenWordStyle';
 
 if (getCurrentWindow().label.startsWith('reading-overlay')) {
   document.documentElement.setAttribute('data-reading-overlay', '');
@@ -37,6 +38,7 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
         <Suspense fallback={null}>
           <App />
           <TextMenu />
+          <JitenWordStyle />
         </Suspense>
       </HashRouter>
     </QueryClientProvider>

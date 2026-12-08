@@ -1,49 +1,109 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { BookOpenText, Grid2X2, Link2, List, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpenText, Grid2X2, Link2, List, Pencil, Play, Plus, Search, Terminal, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { EmptyState, ErrorState, Skeleton } from '../components/ui/Empty';
+import { EmptyState, ErrorState } from '../components/ui/Empty';
 import { Modal } from '../components/ui/Modal';
 import { Page, SectionTitle } from '../components/ui/Page';
+import { useContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { VnAppModal } from '../components/VnAppModal';
-import { getMediaTypeClasses } from '../constants/mediaColors';
 import { ipc } from '../lib/ipc';
+import { formatMinutes } from '../lib/format';
+import {
+  cardStatus,
+  filterCards,
+  LIBRARY_SORTS,
+  libraryCards,
+  librarySummary,
+  sortCards,
+  STATUS_FILTERS,
+  type CardStatus,
+  type LibraryCard,
+  type LibrarySort,
+  type StatusFilter,
+} from '../lib/library';
+import { useAppStore } from '../store/useAppStore';
 import { toast } from '../store/useToastStore';
 import i18n from '../i18n';
 import type { VnApp } from '../lib/types';
 
 type LibraryView = 'grid' | 'list';
-const VIEW_KEY = 'library:view';
+type TypeFilter = 'all' | 'vn' | 'game';
+interface Options {
+  view: LibraryView;
+  sort: LibrarySort;
+  descending: boolean;
+  status: StatusFilter;
+  type: TypeFilter;
+}
 
-function storedView(): LibraryView {
+const OPTIONS_KEY = 'library:options';
+const LEGACY_VIEW_KEY = 'library:view';
+const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-6';
+
+function storedOptions(): Options {
+  const fallback: Options = { view: 'grid', sort: 'mostRead', descending: true, status: 'all', type: 'all' };
   try {
-    return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid';
+    const raw = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? 'null') as Partial<Options> | null;
+    const legacy = localStorage.getItem(LEGACY_VIEW_KEY) === 'list' ? 'list' : 'grid';
+    return {
+      view: raw?.view === 'list' || raw?.view === 'grid' ? raw.view : legacy,
+      sort: LIBRARY_SORTS.includes(raw?.sort as LibrarySort) ? (raw!.sort as LibrarySort) : fallback.sort,
+      descending: typeof raw?.descending === 'boolean' ? raw.descending : fallback.descending,
+      status: STATUS_FILTERS.includes(raw?.status as StatusFilter) ? (raw!.status as StatusFilter) : fallback.status,
+      type: raw?.type === 'vn' || raw?.type === 'game' ? raw.type : 'all',
+    };
   } catch {
-    return 'grid';
+    return fallback;
   }
 }
 
-function rememberView(view: LibraryView) {
+function rememberOptions(options: Options) {
   try {
-    localStorage.setItem(VIEW_KEY, view);
+    localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
   } catch {
-    // Without storage the grid comes back next time; nothing else depends on it.
+    // Without storage the defaults come back next time. Nothing else depends on it.
   }
+}
+
+const BADGES: Record<Exclude<CardStatus, 'none'>, string> = {
+  nowReading: 'badge badge-success badge-sm font-semibold shadow-sm',
+  reading: 'badge badge-primary badge-sm font-semibold shadow-sm',
+  completed: 'badge badge-sm border-0 bg-neutral/80 font-semibold text-success shadow-sm backdrop-blur-sm',
+  paused: 'badge badge-warning badge-sm font-semibold shadow-sm',
+  dropped: 'badge badge-sm border-0 bg-neutral/80 font-semibold text-neutral-content shadow-sm backdrop-blur-sm',
+  planning: 'badge badge-sm border-0 bg-neutral/80 font-semibold text-neutral-content shadow-sm backdrop-blur-sm',
+};
+
+function StatusBadge({ status, className = '' }: { status: CardStatus; className?: string }) {
+  const { t } = useTranslation('library');
+  if (status === 'none') return null;
+  return <span className={`${BADGES[status]} ${className}`}>{t(`status.${status}`)}</span>;
 }
 
 export default function LibraryScreen() {
   const { t } = useTranslation(['library', 'common']);
   const queryClient = useQueryClient();
+  const nowExe = useAppStore((state) => state.tracker?.vn?.exe ?? null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<VnApp | null>(null);
   const [deleting, setDeleting] = useState<VnApp | null>(null);
-  const [view, setView] = useState<LibraryView>(storedView);
-  const [mediaFilter, setMediaFilter] = useState<'all' | 'vn' | 'game'>('all');
+  const [options, setOptions] = useState<Options>(storedOptions);
   const [search, setSearch] = useState('');
+
+  const update = (patch: Partial<Options>) => {
+    setOptions((current) => {
+      const next = { ...current, ...patch };
+      rememberOptions(next);
+      return next;
+    });
+  };
 
   const apps = useQuery({ queryKey: ['vn-apps'], queryFn: ipc.listVnApps });
   const mappings = useQuery({ queryKey: ['title-maps'], queryFn: ipc.listTitleMappings });
+  // Without an account or a connection the cards still show, without figures.
+  const progress = useQuery({ queryKey: ['library-progress'], queryFn: ipc.libraryProgress, retry: false, staleTime: 60_000 });
 
   const save = useMutation({
     mutationFn: (entry: VnApp) => ipc.upsertVnApp(entry),
@@ -66,7 +126,20 @@ export default function LibraryScreen() {
     onError: (error) => toast.error(t('toast.removeFailed', { message: String(error) })),
   });
 
-  const list = (apps.data ?? []).filter((app) => (mediaFilter === 'all' || app.media_type === mediaFilter) && `${app.media_title} ${app.exe}`.toLowerCase().includes(search.toLowerCase()));
+  const cards = useMemo(
+    () => libraryCards(apps.data ?? [], progress.data?.works ?? [], nowExe),
+    [apps.data, progress.data, nowExe],
+  );
+  const shown = useMemo(
+    () => sortCards(filterCards(cards, { text: search, type: options.type, status: options.status }), options.sort, options.descending),
+    [cards, search, options],
+  );
+  const summary = librarySummary(shown);
+  const hasFigures = Boolean(progress.data);
+  const clearFilters = () => {
+    setSearch('');
+    update({ type: 'all', status: 'all' });
+  };
 
   return (
     <Page
@@ -80,42 +153,79 @@ export default function LibraryScreen() {
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <label className="input input-sm min-w-40 flex-1"><Search className="h-4 w-4 opacity-60" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('filter.search')} /></label>
-        <select className="select select-sm" value={mediaFilter} onChange={(event) => setMediaFilter(event.target.value as typeof mediaFilter)}><option value="all">{t('filter.all')}</option><option value="vn">{t('common:logType.vn')}</option><option value="game">{t('common:logType.game')}</option></select>
-        <div className="join"><button type="button" className={`join-item btn btn-sm ${view === 'grid' ? 'btn-active' : ''}`} aria-label={t('view.grid')} aria-pressed={view === 'grid'} onClick={() => { setView('grid'); rememberView('grid'); }}><Grid2X2 className="h-4 w-4" /></button><button type="button" className={`join-item btn btn-sm ${view === 'list' ? 'btn-active' : ''}`} aria-label={t('view.list')} aria-pressed={view === 'list'} onClick={() => { setView('list'); rememberView('list'); }}><List className="h-4 w-4" /></button></div>
+        <div className="join" role="group" aria-label={t('sort.label')}>
+          {LIBRARY_SORTS.map((sort) => (
+            <button
+              key={sort}
+              type="button"
+              className={options.sort === sort ? 'join-item btn btn-primary btn-sm' : 'join-item btn btn-outline btn-sm'}
+              aria-pressed={options.sort === sort}
+              onClick={() => update({ sort })}
+            >
+              {t(`sort.${sort}`)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="join-item btn btn-outline btn-sm btn-square"
+            aria-label={options.descending ? t('sort.descending') : t('sort.ascending')}
+            title={options.descending ? t('sort.descending') : t('sort.ascending')}
+            onClick={() => update({ descending: !options.descending })}
+          >
+            {options.descending ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
+          </button>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <label className="input input-sm min-w-40">
+            <Search className="h-4 w-4 opacity-60" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('filter.search')} aria-label={t('filter.search')} />
+          </label>
+          <select className="select select-sm w-auto" aria-label={t('filter.type')} value={options.type} onChange={(event) => update({ type: event.target.value as TypeFilter })}>
+            <option value="all">{t('filter.all')}</option>
+            <option value="vn">{t('common:logType.vn')}</option>
+            <option value="game">{t('common:logType.game')}</option>
+          </select>
+          <select className="select select-sm w-auto" aria-label={t('filter.status')} value={options.status} onChange={(event) => update({ status: event.target.value as StatusFilter })}>
+            {STATUS_FILTERS.map((status) => <option key={status} value={status}>{t(`filter.statuses.${status}`)}</option>)}
+          </select>
+          <div className="join">
+            <button type="button" className={`join-item btn btn-sm ${options.view === 'grid' ? 'btn-active' : ''}`} aria-label={t('view.grid')} aria-pressed={options.view === 'grid'} onClick={() => update({ view: 'grid' })}><Grid2X2 className="h-4 w-4" /></button>
+            <button type="button" className={`join-item btn btn-sm ${options.view === 'list' ? 'btn-active' : ''}`} aria-label={t('view.list')} aria-pressed={options.view === 'list'} onClick={() => update({ view: 'list' })}><List className="h-4 w-4" /></button>
+          </div>
+        </div>
       </div>
-      <SectionTitle aside={<span className="text-xs text-base-content/50">{list.length}</span>}>
-        {t('works')}
-      </SectionTitle>
+
+      {apps.data && apps.data.length > 0 ? (
+        <p className="text-sm text-base-content/70">
+          {t('summary.works', { count: summary.count })}
+          {hasFigures ? <> · {t('summary.read', { time: formatMinutes(summary.minutes) })} · {t('summary.completed', { count: summary.completed })}</> : null}
+          {progress.data?.cached ? <> · {t('summary.cached')}</> : null}
+        </p>
+      ) : null}
 
       {apps.isPending ? (
-        <div className={view === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5' : 'space-y-2'} aria-busy="true">
-          {Array.from({ length: view === 'grid' ? 5 : 3 }, (_, index) => (
-            <Skeleton key={index} className={view === 'grid' ? 'aspect-[3/5] w-full rounded-box' : 'h-20 w-full rounded-box'} />
+        <ul className={GRID} aria-busy="true" aria-label={t('common:loading')}>
+          {Array.from({ length: 6 }, (_, index) => (
+            <li key={index}>
+              <div className="skeleton aspect-[2/3] w-full rounded-box bg-base-100" />
+              <div className="skeleton mt-3 h-3.5 w-4/5 bg-base-100" />
+              <div className="skeleton mt-2 h-3 w-1/3 bg-base-100" />
+            </li>
           ))}
-        </div>
+        </ul>
       ) : apps.isError ? (
         <div className="surface">
-          <ErrorState
-            title={t('loadFailed')}
-            error={apps.error}
-            retrying={apps.isFetching}
-            onRetry={() => void apps.refetch()}
-          />
+          <ErrorState title={t('loadFailed')} error={apps.error} retrying={apps.isFetching} onRetry={() => void apps.refetch()} />
         </div>
-      ) : list.length === 0 && (apps.data ?? []).length > 0 ? (
+      ) : shown.length === 0 && (apps.data ?? []).length > 0 ? (
         <div className="surface">
           <EmptyState
             icon={Search}
             title={t('filter.noMatches')}
-            action={
-              <Button size="sm" appearance="outline" onClick={() => { setSearch(''); setMediaFilter('all'); }}>
-                {t('filter.clear')}
-              </Button>
-            }
+            action={<Button size="sm" appearance="outline" onClick={clearFilters}>{t('filter.clear')}</Button>}
           />
         </div>
-      ) : list.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="surface">
           <EmptyState
             icon={BookOpenText}
@@ -129,101 +239,13 @@ export default function LibraryScreen() {
             }
           />
         </div>
+      ) : options.view === 'grid' ? (
+        <ul className={GRID}>
+          {shown.map((card) => <WorkCard key={card.app.exe} card={card} hasFigures={hasFigures} onEdit={setEditing} onRemove={setDeleting} />)}
+        </ul>
       ) : (
-        <ul className={view === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5' : 'space-y-2'}>
-          {list.map((app) => {
-            const type = getMediaTypeClasses(app.media_type);
-            return (
-              <li key={app.exe} className={`surface overflow-hidden border ${type.borderColor}`}>
-                {view === 'grid' ? (
-                  <>
-                    <div className={`h-1 w-full ${type.accentColor}`} />
-                    <div className="group/image relative aspect-[3/4] w-full overflow-hidden bg-base-200">
-                      {app.image ? (
-                        <img src={app.image} alt={app.media_title} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center">
-                          <BookOpenText className="h-8 w-8 text-base-content/40" />
-                        </div>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="error"
-                        appearance="ghost"
-                        shape="square"
-                        className="absolute left-2 top-2 z-10 bg-base-100/90 shadow-sm opacity-100 transition-opacity sm:opacity-0 sm:group-hover/image:opacity-100 sm:group-focus-within/image:opacity-100"
-                        aria-label={t('actions.remove', { title: app.media_title })}
-                        title={t('actions.remove', { title: app.media_title })}
-                        onClick={() => setDeleting(app)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        appearance="ghost"
-                        shape="square"
-                        className="absolute right-2 top-2 z-10 bg-base-100/90 shadow-sm opacity-100 transition-opacity sm:opacity-0 sm:group-hover/image:opacity-100 sm:group-focus-within/image:opacity-100"
-                        aria-label={t('actions.edit', { title: app.media_title })}
-                        title={t('actions.edit', { title: app.media_title })}
-                        onClick={() => setEditing(app)}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      {app.launch_path ? (
-                        <div className="absolute inset-0 flex items-center justify-center bg-neutral/45 opacity-100 transition-opacity sm:bg-neutral/45 sm:opacity-0 sm:group-hover/image:opacity-100 sm:group-focus-within/image:opacity-100">
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            onClick={() => void ipc.launchProgram(app.launch_path!).catch(launchFailed)}
-                          >
-                            <Play className="h-4 w-4" />
-                            {t('launch.clickToRun')}
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                    <div className="space-y-2 p-3">
-                      <div className="min-w-0">
-                        <h3 className="truncate font-semibold" title={app.media_title}>{app.media_title}</h3>
-                        <p className="truncate font-mono text-xs text-base-content/60" title={app.exe}>{app.exe}</p>
-                        {!app.enabled ? <span className="badge badge-ghost badge-xs mt-1">{t('disabled')}</span> : null}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {app.hooker_path ? <Button size="xs" appearance="outline" onClick={() => void ipc.launchProgram(app.hooker_path!).catch(launchFailed)}>{t('launch.hooker')}</Button> : null}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex items-center">
-                    <div className={`h-full w-1 self-stretch ${type.accentColor}`} />
-                    <div className="flex min-w-0 flex-1 items-start gap-3 p-3">
-                      {app.image ? (
-                        <img src={app.image} alt="" className="h-16 w-12 rounded-field object-cover" />
-                      ) : (
-                        <div className="flex h-16 w-12 items-center justify-center rounded-field bg-base-200">
-                          <BookOpenText className="h-4 w-4 text-base-content/40" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate font-semibold">{app.media_title}</h3>
-                        <p className="truncate font-mono text-xs text-base-content/60">{app.exe}</p>
-                        <p className="font-mono text-[11px] text-base-content/45">{app.media_id}</p>
-                        {!app.enabled ? <span className="badge badge-ghost badge-xs mt-1">{t('disabled')}</span> : null}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {app.launch_path ? <Button size="xs" appearance="outline" onClick={() => void ipc.launchProgram(app.launch_path!).catch(launchFailed)}>{t('launch.game')}</Button> : null}
-                        {app.hooker_path ? <Button size="xs" appearance="outline" onClick={() => void ipc.launchProgram(app.hooker_path!).catch(launchFailed)}>{t('launch.hooker')}</Button> : null}
-                        <Button size="xs" appearance="outline" onClick={() => setEditing(app)}>{t('common:edit')}</Button>
-                        <Button size="xs" appearance="ghost" onClick={() => setDeleting(app)} aria-label={t('actions.remove', { title: app.media_title })}>
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </li>
-            );
-          })}
+        <ul className="space-y-2">
+          {shown.map((card) => <WorkRow key={card.app.exe} card={card} hasFigures={hasFigures} onEdit={setEditing} onRemove={setDeleting} />)}
         </ul>
       )}
 
@@ -232,22 +254,11 @@ export default function LibraryScreen() {
           <SectionTitle>{t('manualMappings')}</SectionTitle>
           <ul className="space-y-1.5">
             {(mappings.data ?? []).map(({ title, media }) => (
-              <li
-                key={title}
-                className="flex items-center gap-3 px-3 py-2 rounded-field bg-base-100/60"
-              >
+              <li key={title} className="flex items-center gap-3 px-3 py-2 rounded-field bg-base-100/60">
                 <Link2 className="w-4 h-4 text-base-content/40 shrink-0" />
                 <span className="text-sm truncate flex-1">{title}</span>
-                <span className="text-xs text-base-content/60 truncate max-w-[40%]">
-                  {media?.title}
-                </span>
-                <Button
-                  size="xs"
-                  appearance="ghost"
-                  onClick={() =>
-                    void ipc.deleteTitleMapping(title).then(() => mappings.refetch())
-                  }
-                >
+                <span className="text-xs text-base-content/60 truncate max-w-[40%]">{media?.title}</span>
+                <Button size="xs" appearance="ghost" onClick={() => void ipc.deleteTitleMapping(title).then(() => mappings.refetch())}>
                   <Trash2 className="w-3 h-3" />
                 </Button>
               </li>
@@ -294,6 +305,123 @@ export default function LibraryScreen() {
   );
 }
 
+interface CardProps {
+  card: LibraryCard;
+  hasFigures: boolean;
+  onEdit: (app: VnApp) => void;
+  onRemove: (app: VnApp) => void;
+}
+
+/** The actions of a work, for its context menu. */
+function useWorkMenu({ card, onEdit, onRemove }: CardProps) {
+  const { t } = useTranslation(['library', 'common']);
+  const { app } = card;
+  return useContextMenu(t('menu', { title: app.media_title }), () => {
+    const items: ContextMenuItem[] = [];
+    if (app.launch_path) items.push({ id: 'play', label: t('launch.game'), icon: Play, onSelect: () => void ipc.launchWork(app.exe).catch(launchFailed) });
+    if (app.hooker_path) items.push({ id: 'hooker', label: t('launch.hooker'), icon: Terminal, onSelect: () => void ipc.launchProgram(app.hooker_path!).catch(launchFailed) });
+    items.push({ id: 'edit', label: t('common:edit'), icon: Pencil, onSelect: () => onEdit(app) });
+    items.push({ id: 'remove', label: t('common:delete'), icon: Trash2, onSelect: () => onRemove(app) });
+    return items;
+  });
+}
+
+function Meta({ card, hasFigures }: { card: LibraryCard; hasFigures: boolean }) {
+  const { t } = useTranslation('library');
+  return (
+    <p className="mt-0.5 text-xs text-base-content/70">
+      {hasFigures ? (card.minutes > 0 ? t('card.read', { time: formatMinutes(card.minutes) }) : t('card.notRead')) : null}
+      {!card.app.enabled ? <>{hasFigures ? ' · ' : ''}{t('disabled')}</> : null}
+    </p>
+  );
+}
+
+function WorkCard(props: CardProps) {
+  const { t } = useTranslation('library');
+  const { card, hasFigures, onEdit, onRemove } = props;
+  const { app } = card;
+  const status = cardStatus(card);
+  const context = useWorkMenu(props);
+  return (
+    <li className="group/card relative" onContextMenu={context.onContextMenu}>
+      {context.menu}
+      <div
+        className={`relative aspect-[2/3] overflow-hidden rounded-box bg-base-200 shadow-sm motion-safe:transition motion-safe:duration-200 motion-safe:ease-out group-hover/card:shadow-lg motion-safe:group-hover/card:-translate-y-1 ${
+          card.nowReading ? 'ring-2 ring-success' : 'ring-1 ring-base-content/5'
+        }`}
+      >
+        {app.image ? (
+          <img src={app.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center">
+            <BookOpenText className="h-8 w-8 text-base-content/40" />
+          </div>
+        )}
+        {app.launch_path ? (
+          <button
+            type="button"
+            className="group/play absolute inset-0 grid place-items-center bg-neutral/0 focus-visible:bg-neutral/30 focus-visible:outline-none motion-safe:transition-colors group-hover/card:bg-neutral/30"
+            aria-label={t('launch.run', { title: app.media_title })}
+            title={t('launch.run', { title: app.media_title })}
+            onClick={() => void ipc.launchWork(app.exe).catch(launchFailed)}
+          >
+            <span className="grid h-12 w-12 scale-90 place-items-center rounded-full bg-base-100/90 text-base-content opacity-0 shadow-lg motion-safe:transition group-hover/card:scale-100 group-hover/card:opacity-100 group-focus-visible/play:scale-100 group-focus-visible/play:opacity-100">
+              <Play className="ml-0.5 h-5 w-5" aria-hidden="true" />
+            </span>
+          </button>
+        ) : null}
+        <StatusBadge status={status} className="pointer-events-none absolute left-2 top-2" />
+        <div className="absolute right-2 top-2 z-10 flex flex-col gap-1 opacity-100 motion-safe:transition-opacity sm:opacity-0 sm:group-hover/card:opacity-100 sm:group-focus-within/card:opacity-100">
+          <Button size="xs" appearance="ghost" shape="square" className="bg-base-100/90 shadow-sm" aria-label={t('actions.edit', { title: app.media_title })} title={t('actions.edit', { title: app.media_title })} onClick={() => onEdit(app)}>
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button size="xs" variant="error" appearance="ghost" shape="square" className="bg-base-100/90 shadow-sm" aria-label={t('actions.remove', { title: app.media_title })} title={t('actions.remove', { title: app.media_title })} onClick={() => onRemove(app)}>
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+      <h3 className="mt-2.5 line-clamp-2 text-sm font-medium leading-snug" title={app.media_title}>{app.media_title}</h3>
+      <Meta card={card} hasFigures={hasFigures} />
+    </li>
+  );
+}
+
+function WorkRow(props: CardProps) {
+  const { t } = useTranslation(['library', 'common']);
+  const { card, hasFigures, onEdit, onRemove } = props;
+  const { app } = card;
+  const context = useWorkMenu(props);
+  return (
+    <li className={`surface flex items-center gap-3 p-3 ${card.nowReading ? 'ring-2 ring-success' : ''}`} onContextMenu={context.onContextMenu}>
+      {context.menu}
+      {app.image ? (
+        <img src={app.image} alt="" loading="lazy" className="h-16 w-11 shrink-0 rounded-field object-cover" />
+      ) : (
+        <div className="flex h-16 w-11 shrink-0 items-center justify-center rounded-field bg-base-200">
+          <BookOpenText className="h-4 w-4 text-base-content/40" />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="truncate font-semibold">{app.media_title}</h3>
+          <StatusBadge status={cardStatus(card)} />
+        </div>
+        <p className="truncate font-mono text-xs text-base-content/60">{app.exe}</p>
+        <Meta card={card} hasFigures={hasFigures} />
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {app.launch_path ? <Button size="xs" variant="primary" onClick={() => void ipc.launchWork(app.exe).catch(launchFailed)}><Play className="h-3 w-3" />{t('launch.game')}</Button> : null}
+        {app.hooker_path ? <Button size="xs" appearance="outline" onClick={() => void ipc.launchProgram(app.hooker_path!).catch(launchFailed)}>{t('launch.hooker')}</Button> : null}
+        <Button size="xs" appearance="ghost" shape="square" aria-label={t('actions.edit', { title: app.media_title })} onClick={() => onEdit(app)}><Pencil className="h-3.5 w-3.5" /></Button>
+        <Button size="xs" appearance="ghost" shape="square" aria-label={t('actions.remove', { title: app.media_title })} onClick={() => onRemove(app)}><Trash2 className="h-3.5 w-3.5" /></Button>
+      </div>
+    </li>
+  );
+}
+
 function launchFailed(error: unknown) {
-  toast.error(i18n.t('library:toast.launchFailed', { message: String(error) }));
+  // Rust returns an i18n key for the failures that it knows.
+  const raw = String(error);
+  const message = raw.startsWith('errors.') ? i18n.t(`library:${raw}`) : raw;
+  toast.error(i18n.t('library:toast.launchFailed', { message }));
 }

@@ -122,6 +122,21 @@ pub fn session_logged(lang: &str) -> &'static str {
     }
 }
 
+/// A program that looks like a visual novel or a game is waiting in Pending.
+pub fn work_detected_title(lang: &str) -> &'static str {
+    match lang {
+        "es" => "Posible obra detectada",
+        _ => "Possible work detected",
+    }
+}
+
+pub fn work_detected_body(lang: &str, title: &str) -> String {
+    match lang {
+        "es" => format!("{title}: confírmala en Pendientes para registrar su tiempo"),
+        _ => format!("{title}: confirm it in Pending to log its time"),
+    }
+}
+
 pub fn detected(lang: &str, title: &str) -> String {
     match lang {
         "es" => format!("{title} detectada"),

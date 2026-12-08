@@ -38,13 +38,28 @@ src-tauri/src/
   mpv_config.rs  Activa input-ipc-server en el mpv.conf del usuario (con su permiso)
   fushi.rs       Lee qué reproduce Fushi de su propia SQLite (solo lectura)
   watcher.rs     Bucle de detección; convierte sesiones en logs
+  detect.rs      Obras sin registrar (motor de VN, emulador, Steam) a Pendientes
+  engines.rs     Motores de VN: puntuación por exe, archivos y clase; limpieza del título
+  emulators.rs   Emuladores: juego e ID desde el título, claves `<exe>#<id>`
+  steam.rs       Juegos de Steam desde sus manifiestos (nombre, id para lanzar)
+  launcher.rs    Cómo arranca Jugar: herramienta de idioma, Steam o directo
+  locale_tools.rs Detecta Locale Emulator y NTLEA, descarga LE verificada
+  program_guess.rs Rellena el alta manual desde un archivo o un proceso
+  library_progress.rs Estado, tiempo y fechas de cada obra (lista de inmersión)
+  line_echoes.rs Quita copias y partes repetidas de una línea
+  title_parser.rs Sección y pista de ruta desde el título de una VN
+  vn_routes.rs   Resuelve la pista `_route` a un `vnRoute` al enviar el log
   texthooker.rs  Cliente WebSocket Textractor/Agent + lector de portapapeles
   api.rs         Cliente REST (x-api-key)
   streak.rs      Aviso de "racha en riesgo": day-keys, ventana y antirruido
   local_stats.rs Copia local opcional de los logs y las estadísticas sin conexión
   discord.rs     Rich Presence opcional: política de privacidad + hilo de IPC
+  presence_template.rs Plantillas de las líneas de Discord, con variables
+  screenshots.rs Capturas de la ventana activa: atajo, miniaturas, galería
   i18n.rs        Los pocos textos que muestra Rust (bandeja y notificaciones)
   sync.rs        Outbox con reintentos + push de líneas
+  jiten/         Integración opcional con Jiten: client, store (tablas), deck
+                 (media → deck), mirror (logs a su lista), reader (parse y acciones)
   commands.rs    Superficie IPC
   manga/         Lector de manga: biblioteca local, CBZ, .mokuro, protocolo manga://,
                  sugerencias de vínculo con NihongoTracker (suggest.rs),
@@ -284,18 +299,77 @@ para que no se desvíe.
   `wait_for_action` en un hilo. En macOS cae al plugin, sin botón. El clic (y la
   entrada de la bandeja) emiten `streak://open-log`.
 
-### Extensiones del webview
+### Jiten
 
-La ventana principal **no** está en `tauri.conf.json`: se construye en
-`build_main_window` porque `extensions_path` solo existe en el builder de Rust,
-no en el archivo de configuración. De ahí salen los diccionarios emergentes
-(Yomitan, JitenReader) cargados como extensiones sin empaquetar. Solo Windows.
+Integración opcional con jiten.moe (`src-tauri/src/jiten/`): los logs se
+reflejan en la cuenta de Jiten y el texthooker, el overlay de lectura y el
+lector de manga funcionan como JitenReader. Ya no hay extensiones de webview
+(Yomitan/JitenReader se quitaron en `32b4824`): el diccionario local es
+`dictionary.rs` y lo de Jiten es esto.
 
-El id de una extensión sin empaquetar lo deriva Chromium de su ruta absoluta
-(SHA-256, primeros 16 bytes, cada dígito hex mapeado `0-f` → `a-p`; en Windows
-la ruta se hashea como UTF-16LE). Está en `commands::extension_id_for_path` y
-sirve para abrir sus páginas internas, ya que el webview no tiene barra de
-herramientas.
+- **Todo detrás de un interruptor** (`jiten_enabled`, apagado por defecto).
+  Apagado, no existe: ni colores, ni tarjeta, ni botones, ni peticiones; Ajustes
+  → Jiten enseña solo el interruptor. La puerta es una: `jiten::active` en Rust
+  (ajuste + key + no rechazada) y `useJitenReader()` en el frontend. Una
+  superficie nueva consulta esa puerta, nunca el ajuste suelto.
+- **La key no sale de Rust**: `kv:jiten:api_key`, no está en `Settings`. La UI
+  solo ve `JitenStatus`. Se comprueba antes de guardarla
+  (`user/vocabulary/known-ids/amount`, un endpoint por usuario: con una key mala
+  es 401, no una respuesta anónima). Un 401/403 en cualquier llamada
+  (`jiten::note_error`) lo apaga todo hasta que se escribe otra.
+- Auth `X-Api-Key` (Jiten acepta también `Authorization: ApiKey …`). Base
+  `jiten_api_base_url`, por defecto `https://api.jiten.moe/api`. 300 peticiones
+  por minuto y usuario; `reader/parse` admite como mucho 81.000 caracteres.
+- **Jiten no tiene logs por sesión** (verificado en sus controladores). Lo que
+  tiene es una lista por deck: una entrada en curso con `charactersRead` total,
+  el estado del deck y las unidades completadas. Así que un log entregado a
+  NihongoTracker (gancho tras `mark_sent` en `sync::flush`) va a
+  `jiten_outbox` y `jiten::mirror` hace: sumar sus `chars` a la entrada en curso
+  (o abrir una), poner el deck en Ongoing si estaba en None/Planning/Paused (nunca
+  baja un Completed) y subir el episodio si se conoce (`_jiten.unit`, que
+  `confirm_pending` saca de `_detected` y `api::create_log` quita). Un título
+  Completed/Dropped sin entrada en curso no abre otra pasada. La decisión es pura
+  (`progress`, `follow_up`) y tiene tests.
+- El PUT de `charactersRead` **reemplaza**, no suma: antes de enviarlo se guarda
+  el objetivo en `jiten_outbox.target_chars` y un reintento que ve la entrada ya
+  en ese valor no vuelve a sumar. Cola y bucle propios (y su lock): Jiten caído no
+  frena el outbox de NihongoTracker ni aparece en la Cola.
+- El deck de una media sale de `GET /api/media/:type/:id` de NihongoTracker
+  (`jitenDeckId` manual o `jiten.mainDeck.deckId`, lo que ya calcula el backend)
+  y, si no, de `media-deck/by-link-id` con la misma tabla que el backend (VNDB 2
+  con `v17`, AniList 4, Google Books 6). Caché en `jiten_decks`: 30 días un
+  acierto, 1 día un fallo.
+- **Lector**: `jiten_parse` con caché por línea en `jiten_parse_cache` (SHA-256
+  del texto, `parseVersion`, poda a 20.000 filas). Del caché solo caducan los
+  estados (`knownState`), que se refrescan con `reader/lookup-vocabulary` si
+  tienen más de 5 min (`Runtime::states`). Los offsets de los tokens son UTF-16,
+  como las cadenas de JS. En el frontend, `useJitenStore` guarda tokens y
+  palabras fuera del estado de React (un `version` avisa) y `JitenText` pinta
+  cada palabra como `.jiten-word` con una clase `jw-<estado>` por cada cosa que es.
+  `textHitAtPoint` recorre todos los nodos de texto, así que el hover sigue
+  midiendo en la línea entera; con el lector activo la búsqueda arranca en el
+  inicio de la palabra de Jiten (`useDictionaryHover`, `ReadingOverlay`).
+- `DictionaryPopup` pinta `JitenCard` encima de los diccionarios locales solo
+  para la línea con la que se abrió (no al seguir un enlace de una definición) y
+  pide él mismo el parse, así que sirve igual en el popup del overlay. Acciones:
+  calificar (`srs/review`), no olvidar / lista negra (`srs/set-vocabulary-state`
+  con `neverForget-add`/`-remove`, `blacklist-add`/`-remove`: el nombre a secas es
+  un 400; el botón quita el estado si la palabra ya lo tiene, Mastered = no olvidar),
+  añadir al mazo elegido en Ajustes (`srs/study-decks/{id}/words`, solo listas de
+  palabras, `deckType` 2, con la frase y el título de la obra como fuente) y el
+  "+" de Anki. El estado nuevo viaja por `jiten://word-state` a todas las
+  ventanas. En manga cada bloque se parsea entero y `splitByLines` reparte las
+  palabras por línea.
+- **Estilo de las palabras** (`lib/wordStyle.ts`, puro y con tests), el de
+  JitenReader (`src/shared/word-style`, MIT; sus temas copiados tal cual, más
+  uno por acento): una lista de efectos por estado (los de Jiten, `frequent`
+  —desconocida con rango ≤ `frequentRank`—, `i-plus-one` —la única desconocida
+  de una línea de 3+ palabras— y heiban/atamadaka/nakadaka/odaka). Se guarda
+  como JSON en `Settings.jiten_word_style` (vacío = el predeterminado) y
+  `JitenWordStyle` (en `main.tsx`) lo convierte en un `<style>` por ventana,
+  solo con el lector y el coloreado activos. Las reglas excluyen el texto
+  oculto sobre una página de manga. El editor (`JitenWordStyleEditor`) guarda
+  400 ms después del último cambio.
 
 ### Salas del texthooker
 
@@ -318,11 +392,16 @@ maqueta.
 
 Orden de la política, y no se puede reordenar:
 
-1. Obra o proceso en la lista negra → no se publica **nada**, ni genérico.
+1. Obra o proceso en la lista negra con `mode: block` → no se publica **nada**, ni genérico. Con `mode: generic` (privacidad por obra) cuenta como el modo genérico del punto 2.
 2. `isAdult`, media sin resolver, o el modo genérico global → presencia genérica
    ("Inmersión en japonés"), sin título ni portada. El progreso (episodio o
    caracteres) sí se queda: no identifica nada.
-3. Si no, la presencia completa.
+3. Si no, la presencia completa. Solo aquí aplica el constructor de presencia
+   (`Settings::discord_template`, `presence_template.rs`, adaptado de shiori):
+   plantillas de las tres líneas con variables (`presence_template::VARIABLES`).
+   Una variable vacía quita su segmento y el separador. Una línea vacía conserva
+   el texto por defecto. `discord_template_preview` rellena la plantilla con la
+   sesión actual o con valores de ejemplo.
 
 - `isAdult` viaja con los datos, no se consulta al vuelo: `MediaMatch.is_adult`
   y la columna `vn_apps.is_adult` (migración en `db::MIGRATIONS`, porque SQLite
@@ -1000,6 +1079,163 @@ Biblioteca local y lector en `src-tauri/src/manga/` y `src/screens/Manga.tsx` +
   lo descargado y el aviso dice por qué. Los contadores pasan por
   `formatCount` o `{{count, number}}`, con el separador de miles del idioma.
 
+### Obras detectadas sin registrar
+
+`detect.rs` sugiere lo que el usuario juega sin entrada en la biblioteca. Solo
+corre cuando no hay una sesión de la biblioteca y nunca crea sesiones ni logs
+por su cuenta: cuenta el tiempo con la ventana en primer plano (sin AFK), y al
+minuto guarda un candidato en `detected_works` y lo busca en NihongoTracker
+fuera del tick. Pendientes lo enseña arriba (`components/DetectedWorks.tsx`).
+Vincular crea el `VnApp` (con `is_adult` e `is_adult_image` del resultado,
+por Discord) y una fila de Pendientes con los minutos contados; "No es una obra"
+marca `ignored = 1` y la fila se queda para no volver a sugerirlo.
+
+- Qué es candidato lo decide `detect::classify`, pura y con tests: lista negra
+  (`engines::BUILTIN_BLACKLIST`), exes auxiliares (launcher, config, unins…),
+  reproductores (`players::lookup`) y programas de la carpeta de Windows
+  quedan fuera. `engines::detect` puntúa: nombre del exe 40, archivos del motor
+  junto al exe 20 y clase de ventana 25 (solo si ya hubo otra señal). Mínimo 20.
+  La clase solo existe en Windows (`WindowInfo::class`).
+- Un emulador (`emulators.rs`) con un juego en el título es un candidato
+  `game` con clave `<exe>#<id del juego>`. La biblioteca acepta esas claves:
+  `Observed::runs` exige además una ventana del emulador con ese juego, así que
+  cada juego de Ryujinx es una entrada distinta. Las claves sin `#` siguen igual.
+  Usa `emulators::split_key` donde haga falta el nombre del proceso.
+- Steam (`steam.rs`, raíces en `platform::steam_roots`): el nombre del
+  manifiesto es mejor texto de búsqueda que el título de la ventana. Los juegos
+  de Steam sin motor de novela solo se sugieren con `auto_detect_steam_games`.
+- Ajustes: `vn_auto_detect` (activado) y `auto_detect_steam_games`. Ignorar o
+  limpiar la lista llama a `detect::ignored_changed`, que hace que el bucle
+  relea su copia.
+
+### Alta manual con las señales de la detección
+
+`inspect_program` lee un archivo elegido (`path`) o un proceso abierto (`pid`)
+con las mismas señales que `detect.rs`: motor (`engines::detect` con el
+listado de la carpeta y la clase de ventana), nombre de Steam, juego de un
+emulador (clave `<exe>#<id>`) y título de la ventana. Si el archivo está
+abierto, usa también su ventana. `program_guess::guess` (pura y con tests)
+decide la clave, el tipo (Steam sin motor es `game`; lo demás, `vn`) y el
+texto de búsqueda: nombre de Steam, título limpio, la primera carpeta no
+genérica sobre el exe y, al final, el nombre del exe. Marca `helper` para
+lanzadores e instaladores.
+
+- `VnAppModal` ofrece "Elegir el archivo del juego" y "Elegir un programa
+  abierto" al añadir. Rellena el proceso y la ruta, busca en NihongoTracker y
+  elige el primer resultado, con hasta 4 más para cambiar. Sin resultados
+  abre la búsqueda. Al editar no cambia la obra elegida. Con un lanzador
+  conserva el proceso ya escrito. El resto de campos va en "Más opciones".
+- `list_processes` añade `engine` a los procesos con ventana y los pone
+  primero, así el selector enseña antes las VN.
+
+### Biblioteca y marcas del heatmap
+
+`library_progress` (`library_progress.rs`) lee
+`GET /api/users/:username/immersionlist` y devuelve, para cada obra de la
+cuenta de cualquier tipo, su título, portada (`adult` según `isAdultImage`),
+estado, minutos, caracteres, episodios, número de logs y fechas de primer log
+(`firstLogDate`), último log y fin. Los campos nuevos tienen `serde(default)`
+para leer copias antiguas del KV. Como la lista web, deja fuera los logs
+privados. Guarda la última respuesta en el KV (`library:progress`) y la
+devuelve con `cached: true` sin conexión.
+
+- La biblioteca (`screens/Library.tsx`) cruza las VN y los juegos registrados
+  con esas cifras por tipo e ID (`lib/library.ts`, puro y con tests). Ordena
+  por más leídas, recientes o A a Z en los dos sentidos, filtra por tipo y
+  estado, y marca "Leyendo ahora" con el `exe` de la sesión de VN. Las
+  tarjetas siguen el estilo de la biblioteca de manga (portada 2:3, título y
+  tiempo debajo, menú contextual con Jugar, hooker, editar y borrar). Con
+  `launch_path`, la portada entera es un botón que inicia la obra y muestra
+  un círculo de play en el centro al pasar el ratón, como Seguir leyendo. Sin
+  cuenta ni copia, las tarjetas salen sin cifras.
+- El heatmap del inicio (`ActivityOverview.tsx`) usa `dayMarks`: un punto el
+  día del primer log de una obra y una bandera el día en que se terminó, con
+  el color de su medio (`MEDIA_TYPE_COLORS`; la novela ligera usa el de
+  lectura). La bandera gana cuando coinciden. Las casillas de la leyenda las
+  ocultan y se guardan en `dashboard:heatmap-marks`. `heatmapLayout` muestra
+  53 semanas con celdas de hasta 20 px cuando caben, y si no, menos semanas
+  de 12 px. El tooltip de un día con marcas lista hasta 4 obras con portada
+  (desenfocada si es adulta), título, qué pasó ese día y sus cifras totales.
+  Usa el modo ancho de `useChartTooltip` (tercer argumento de `show`). La pantalla Estadísticas usa el mismo `Heatmap` sin marcas.
+
+### Jugar desde la biblioteca
+
+`launch_work` decide con `launcher::plan` (pura): la herramienta de idioma
+elegida en la obra (`VnApp::launcher`: `le` o `ntlea`, rutas en
+`Settings::locale_emulator_path` y `ntlea_path`) gana a Steam; si no, un juego
+dentro de una biblioteca de Steam sale por `steam://rungameid/<id>`, y si no,
+`launch_program`. Los errores son claves de `library:errors.*` que la UI
+traduce. El selector solo aparece en Windows.
+
+El instalador no trae ninguna herramienta de idioma: las dos inyectan una DLL
+y los antivirus las marcan a menudo. `locale_tools.rs` busca `LEProc.exe` y
+`ntleas.exe` hasta dos niveles bajo las carpetas habituales (`default_roots`)
+y la sección Novelas rellena las rutas vacías al abrirse. Locale Emulator se
+puede descargar con un botón: versión 2.5.0.1 fijada por tamaño y SHA-256
+(`LE_SHA256`), extraída en `<appdata>/tools/locale-emulator` sin
+`LEUpdater.exe` ni `LEInstaller.exe`. Un archivo que no coincide no se guarda.
+NTLEA no tiene licencia, así que solo se detecta y se enlaza a su página de
+releases. Para comprobar la versión fijada: `LE_ZIP=<zip> cargo test --lib
+the_real_release -- --ignored`.
+
+### Sección y ruta de las VN
+
+`title_parser::parse` (adaptado de shiori) lee del título de la ventana una
+sección ("Chapter 3", "Yoshino Route", "共通ルート"). `VnSession::observe_title`
+la guarda en `section` y recuerda la última sección y la última pista de ruta
+(`RouteHint`: `Common`, `True` o `Named`) aunque el título la pierda. Discord
+muestra la sección solo en una presencia completa, porque puede nombrar a una
+heroína. Al cerrar la sesión, la descripción del log es "título · sección" y el
+payload lleva la pista local `_route` (`{"kind":"common"|"true"|"named","name"}`).
+
+`sync::deliver` resuelve la pista con `vn_routes::resolve_for_log` contra
+`GET /api/vn-routes/media/:mediaId`, en este orden: ruta existente con el mismo
+nombre normalizado (NFKC, minúsculas, espacios, como `normalizeVnRouteName` del
+backend), personaje por `name` u `original` (crea su ruta `main` con
+`reuseExisting`), ruta común. Una ruta en disputa (score 0 o menos) no se crea
+de nuevo. Nunca crea rutas `other`. La ruta nunca cuesta el log: un fallo de la
+consulta envía el log sin ruta, y un 400 `vnRoute.*` se reintenta una vez sin
+`vnRoute` con la misma `Idempotency-Key`. `api::create_log` quita `_route`.
+
+En Pendientes, `VnRouteField` (dentro de `LogForm`) pide `vn_route_choices` y
+ofrece la ruta detectada, "Sin ruta" o una ruta existente. Vacío conserva la
+pista, `none` envía `_route: null` y un ID envía `vnRoute`. `keep_route_hint`
+aplica esa regla en `confirm_pending` y `update_outbox`. Sin pista, el campo
+empieza en la ruta del último log (`myLastRouteId`), como el formulario web.
+
+### Capturas
+
+`screenshots::take` captura la ventana activa con `platform::capture_window`
+(xcap en Windows y macOS) y guarda un PNG y una miniatura JPEG en
+`<datos>/screenshots/<AAAA-MM>/`. La fila de la tabla `screenshots` lleva la
+obra: la sesión de VN si el pid coincide, si no la entrada de la biblioteca por
+exe (las de emulador no, porque un exe tiene muchos juegos), si no el título de
+la ventana. Nunca captura la ventana del propio companion
+(`errors.ownWindow`). El atajo global es `Settings::screenshot_shortcut`
+(vacío = apagado). Si no se puede registrar, `save_settings` vuelve al atajo
+anterior y devuelve `screenshots:errors.shortcut` al final.
+
+La pantalla `/screenshots` agrupa por día local y filtra por obra. El editor
+(`ScreenshotEditor`, lógica pura en `lib/imageEdit.ts` con tests) recorta,
+difumina y pone texto en un canvas, y exporta con `encodeUnder`: primero baja
+la calidad y luego el tamaño hasta caber en el límite. `export_image` solo
+escribe PNG, JPEG o WebP en la ruta del diálogo de guardar, y
+`delete_screenshot` solo borra archivos dentro de `screenshots/`
+(`screenshots::owns`). No hay clips de vídeo: harían falta un codificador y
+ffmpeg.
+
+### Novedades tras actualizar y resumen semanal
+
+`updater::install` guarda la versión y las notas (`updater:installed` en el KV)
+antes de instalar. Al arrancar esa versión, `WhatsNewModal` las muestra una
+vez y `dismiss_whats_new` lo apunta en `updater:whats_new_seen`. La regla es
+`whats_new_for` (pura, con test).
+
+`WeeklyRecap` (Inicio) compara esta semana hasta hoy con toda la semana
+pasada usando `user_stats` con rango `custom`, así que funciona también con la
+copia local sin conexión. Las semanas empiezan en `weekStartsOn` de la cuenta
+(`lib/weeklyRecap.ts`, con tests).
+
 ### Copia de seguridad
 
 `export_database` hace `VACUUM INTO` (copia consistente aunque haya WAL) y
@@ -1020,7 +1256,8 @@ capturas no van dentro.
 `manga://library-changed`, `manga://reader-open`, `manga://session`,
 `manga://session-ended`, `manga://clock`, `manga://webdav-sync`, `manga://download`,
 `manga://ocr-status`, `manga://ocr-page`, `manga://ocr-progress`,
-`manga://ext-status`, `manga://suggestions`, `stats://local-copy`. Están
+`manga://ext-status`, `manga://suggestions`, `stats://local-copy`,
+`jiten://status`, `jiten://word-state`. Están
 centralizados en `src/lib/ipc.ts` (`events`).
 
 `log://celebration` lleva el `celebration` y los `newAchievements` que devuelve
@@ -1122,6 +1359,11 @@ equivocarse:
   `Idempotency-Key` (`[a-zA-Z0-9._:-]{1,128}`) y ante una clave repetida
   devuelve el log que ya creó; mandamos el id del outbox. Que un episodio no se
   registre dos veces sigue siendo cosa nuestra (`watch_history` en SQLite).
+- `GET /api/users/:username/immersionlist` agrupa por tipo (`vn`, `game`,
+  `anime`, …). Cada obra trae `contentId`, `totalTime` en minutos,
+  `mediaStatus`, `completedAt`, `lastLogDate` y `firstLogDate` (este último
+  desde diciembre de 2026; un servidor anterior no lo manda y las obras no
+  marcan su inicio).
 - Texthooker: `POST /api/texthooker/:contentId/lines` espera `charsCount`,
   mientras que el formato de socket de la web usa `japaneseCount`.
 
@@ -1165,6 +1407,14 @@ equivocarse:
   `texthooker::ingest`. Cualquier filtro nuevo va ahí, no duplicado en cada
   camino. El del portapapeles además exige que la copia lleve japonés, o cada
   Ctrl+C acabaría siendo una línea.
+- `texthooker_skip_echoes` (apagado por defecto, `line_echoes.rs`) quita las
+  copias y partes de una línea que llegan justo después (un hook que lee
+  varios búferes, un juego que redibuja el cuadro o varios hilos a la vez). Por obra guarda las líneas
+  aceptadas de los últimos 3 s (12 como mucho) sin espacios. Una línea es copia
+  si es igual, si está dentro de una reciente, o si contiene una reciente con 10
+  caracteres más como mucho (el nombre del personaje). Se comprueba al final de
+  `ingest`, así una línea rechazada por otro motivo no oculta sus copias. Una
+  línea fusionada que llega antes que sus partes se queda.
 - El filtro de chino (`texthooker_filter_chinese`, `text_filters::drop_chinese`)
   es global, pero cada obra de la biblioteca puede activarlo o desactivarlo
   para sí (`vn_apps.filter_chinese`, `NULL` = el global; lo consulta `ingest`

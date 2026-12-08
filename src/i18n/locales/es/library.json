@@ -1,12 +1,22 @@
 {
   "title": "Biblioteca",
   "subtitle": "Los ejecutables vinculados inician una sesión al abrirlos. Los juegos pueden enviar texto directamente al texthooker.",
-  "works": "Novelas y juegos",
   "filter": {
     "search": "Buscar en biblioteca",
     "all": "Todas las obras",
     "noMatches": "Ninguna obra coincide con el filtro",
-    "clear": "Quitar filtro"
+    "clear": "Quitar filtro",
+    "type": "Tipo",
+    "status": "Estado",
+    "statuses": {
+      "all": "Todos los estados",
+      "reading": "Leyendo",
+      "completed": "Terminadas",
+      "paused": "En pausa",
+      "dropped": "Abandonadas",
+      "planning": "Planeadas",
+      "none": "Sin estado"
+    }
   },
   "view": {
     "grid": "Vista en cuadrícula",
@@ -15,7 +25,7 @@
   "launch": {
     "game": "Abrir obra",
     "hooker": "Abrir hooker",
-    "clickToRun": "Haz clic para iniciar"
+    "run": "Iniciar {{title}}"
   },
   "actions": {
     "remove": "Eliminar {{title}} de la biblioteca",
@@ -60,7 +70,23 @@
       "off": "Desactivado"
     },
     "programFilter": "Programas",
-    "hookerFilter": "Programas y scripts del hooker"
+    "hookerFilter": "Programas y scripts del hooker",
+    "launcher": "Iniciar con",
+    "launcherHint": "Indica la ruta de la herramienta en Ajustes, Novelas visuales y juegos.",
+    "launchers": {
+      "normal": "Normal",
+      "le": "Locale Emulator",
+      "ntlea": "NTLEA"
+    },
+    "quick": {
+      "file": "Elegir el archivo del juego",
+      "running": "Elegir un programa abierto",
+      "reading": "Leyendo el programa y buscando en NihongoTracker…",
+      "noSignals": "No se encontró motor ni juego de Steam. La búsqueda usa el nombre.",
+      "helper": "Parece un lanzador o un instalador. Elige el programa que muestra el juego, o la biblioteca no lo detectará.",
+      "others": "Otras coincidencias"
+    },
+    "more": "Más opciones"
   },
   "processes": {
     "title": "Elegir proceso",
@@ -74,5 +100,40 @@
     "removeFailed": "No se pudo quitar la obra: {{message}}",
     "launchFailed": "No se pudo abrir el programa: {{message}}"
   },
-  "loadFailed": "No se pudo cargar la biblioteca."
+  "loadFailed": "No se pudo cargar la biblioteca.",
+  "errors": {
+    "programNotFound": "El programa no está en la ruta guardada.",
+    "toolMissing": "La herramienta de idioma no está configurada o no se encuentra. Indícala en Ajustes.",
+    "noProgram": "Elige un archivo o un programa abierto.",
+    "programClosed": "El programa se cerró. Vuelve a elegirlo."
+  },
+  "status": {
+    "nowReading": "Leyendo ahora",
+    "reading": "Leyendo",
+    "completed": "Terminada",
+    "paused": "En pausa",
+    "dropped": "Abandonada",
+    "planning": "Planeada"
+  },
+  "sort": {
+    "label": "Orden",
+    "mostRead": "Más leídas",
+    "recent": "Recientes",
+    "title": "A–Z",
+    "descending": "Orden descendente",
+    "ascending": "Orden ascendente"
+  },
+  "summary": {
+    "works_one": "{{count}} obra",
+    "works_other": "{{count}} obras",
+    "read": "{{time}} leídas en total",
+    "completed_one": "{{count}} terminada",
+    "completed_other": "{{count}} terminadas",
+    "cached": "cifras de la última conexión"
+  },
+  "card": {
+    "read": "{{time}} leídas",
+    "notRead": "Sin leer todavía"
+  },
+  "menu": "Acciones de {{title}}"
 }

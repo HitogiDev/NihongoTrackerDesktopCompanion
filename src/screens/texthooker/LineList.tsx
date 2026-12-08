@@ -12,6 +12,8 @@ import { BookmarkPlus, ChevronsDown, ChevronsLeft, X } from 'lucide-react';
 import type { TextLine } from '../../lib/types';
 import { COLUMN_HEIGHT, FONT_FAMILY_STACKS } from './constants';
 import { LINE_WINDOW_STEP, lineWindowStart, trimmedStart } from './lineWindow';
+import { JitenText } from '../../components/jiten/JitenText';
+import { useJitenParse, useJitenReader } from '../../store/useJitenStore';
 
 /** Without IntersectionObserver nothing could load older lines: render all. */
 const CAN_WINDOW = typeof IntersectionObserver !== 'undefined';
@@ -55,6 +57,10 @@ export const LineList = memo(function LineList({
   const pendingAdjustRef = useRef<{ node: Element; left: number; top: number } | null>(null);
   const start = CAN_WINDOW ? lineWindowStart(lines, pinnedId, previousStartRef.current) : 0;
   const visibleLines = useMemo(() => (start > 0 ? lines.slice(start) : lines), [lines, start]);
+  // Jiten parses the lines in the window (Rust caches each line on disk).
+  const jiten = useJitenReader();
+  const visibleTexts = useMemo(() => visibleLines.map((line) => line.text), [visibleLines]);
+  useJitenParse(visibleTexts, jiten.reader);
 
   useLayoutEffect(() => {
     followLatestRef.current = true;
@@ -188,6 +194,8 @@ export const LineList = memo(function LineList({
           line={line}
           vertical={vertical}
           textStyle={lineTextStyle}
+          jiten={jiten.reader}
+          jitenColor={jiten.color}
           saveLabel={saveLabel}
           deleteLabel={deleteLabel}
           onPointer={onPointer}
@@ -216,6 +224,9 @@ interface LineItemProps {
   line: TextLine;
   vertical: boolean;
   textStyle: CSSProperties;
+  /** Jiten's words instead of plain text (the reader is on). */
+  jiten: boolean;
+  jitenColor: boolean;
   saveLabel: string;
   deleteLabel: string;
   onPointer: (event: ReactMouseEvent<HTMLElement>, line: TextLine) => void;
@@ -227,8 +238,9 @@ interface LineItemProps {
 /** One reader line. Memoized: a long session holds thousands of them, and the
  *  screen around them re-renders with the session timer every second. */
 const LineItem = memo(function LineItem({
-  line, vertical, textStyle, saveLabel, deleteLabel, onPointer, onLeave, onSave, onDelete,
+  line, vertical, textStyle, jiten, jitenColor, saveLabel, deleteLabel, onPointer, onLeave, onSave, onDelete,
 }: LineItemProps) {
+  const text = jiten ? <JitenText text={line.text} color={jitenColor} /> : line.text;
   if (vertical) {
     return (
       <div
@@ -242,7 +254,7 @@ const LineItem = memo(function LineItem({
           onMouseMove={(event) => onPointer(event, line)}
           onMouseLeave={onLeave}
         >
-          {line.text}
+          {text}
           <button
             type="button"
             className="inline-flex justify-center items-center text-primary text-sm bg-base-100/80 rounded px-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
@@ -279,7 +291,7 @@ const LineItem = memo(function LineItem({
         onMouseMove={(event) => onPointer(event, line)}
         onMouseLeave={onLeave}
       >
-        {line.text}
+        {text}
         <button type="button" className="ml-2 align-baseline text-primary text-sm bg-base-100/80 rounded px-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity" aria-label={saveLabel} onClick={() => onSave(line.id)}>
           <BookmarkPlus className="w-3.5 h-3.5" />
         </button>

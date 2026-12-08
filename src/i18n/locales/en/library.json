@@ -1,12 +1,22 @@
 {
   "title": "Library",
   "subtitle": "Linked executables start a session when opened. Games can send text directly to the texthooker.",
-  "works": "Visual novels and games",
   "filter": {
     "search": "Search library",
     "all": "All works",
     "noMatches": "No work matches the filter",
-    "clear": "Clear filter"
+    "clear": "Clear filter",
+    "type": "Type",
+    "status": "Status",
+    "statuses": {
+      "all": "All statuses",
+      "reading": "Reading",
+      "completed": "Finished",
+      "paused": "Stalled",
+      "dropped": "Dropped",
+      "planning": "Planned",
+      "none": "No status"
+    }
   },
   "view": {
     "grid": "Grid view",
@@ -15,7 +25,7 @@
   "launch": {
     "game": "Open work",
     "hooker": "Open hooker",
-    "clickToRun": "Click to run"
+    "run": "Run {{title}}"
   },
   "actions": {
     "remove": "Remove {{title}} from library",
@@ -60,7 +70,23 @@
       "off": "Off"
     },
     "programFilter": "Programs",
-    "hookerFilter": "Hooker programs and scripts"
+    "hookerFilter": "Hooker programs and scripts",
+    "launcher": "Start with",
+    "launcherHint": "Set the tool path in Settings, Visual novels and games.",
+    "launchers": {
+      "normal": "Normal",
+      "le": "Locale Emulator",
+      "ntlea": "NTLEA"
+    },
+    "quick": {
+      "file": "Choose the game file",
+      "running": "Choose an open program",
+      "reading": "Reading the program and searching NihongoTracker…",
+      "noSignals": "No engine or Steam game found. The search uses the name.",
+      "helper": "This looks like a launcher or a setup tool. Choose the program that shows the game, or the library will not track it.",
+      "others": "Other matches"
+    },
+    "more": "More options"
   },
   "processes": {
     "title": "Choose process",
@@ -74,5 +100,40 @@
     "removeFailed": "Could not remove the work: {{message}}",
     "launchFailed": "Could not open the program: {{message}}"
   },
-  "loadFailed": "The library could not be loaded."
+  "loadFailed": "The library could not be loaded.",
+  "errors": {
+    "programNotFound": "The program is not at the saved path.",
+    "toolMissing": "The locale tool is not set or not found. Set it in Settings.",
+    "noProgram": "Choose a file or an open program.",
+    "programClosed": "The program closed. Choose it again."
+  },
+  "status": {
+    "nowReading": "Now reading",
+    "reading": "Reading",
+    "completed": "Finished",
+    "paused": "Stalled",
+    "dropped": "Dropped",
+    "planning": "Planned"
+  },
+  "sort": {
+    "label": "Order",
+    "mostRead": "Most read",
+    "recent": "Recent",
+    "title": "A–Z",
+    "descending": "Descending order",
+    "ascending": "Ascending order"
+  },
+  "summary": {
+    "works_one": "{{count}} work",
+    "works_other": "{{count}} works",
+    "read": "{{time}} read in total",
+    "completed_one": "{{count}} finished",
+    "completed_other": "{{count}} finished",
+    "cached": "figures from the last connection"
+  },
+  "card": {
+    "read": "{{time}} read",
+    "notRead": "Not read yet"
+  },
+  "menu": "Actions for {{title}}"
 }

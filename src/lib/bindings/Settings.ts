@@ -3,6 +3,7 @@ import type { ExtMode } from "./ExtMode";
 import type { NativeHookTextFilters } from "./NativeHookTextFilters";
 import type { OcrEngine } from "./OcrEngine";
 import type { OcrVariant } from "./OcrVariant";
+import type { PresenceTemplate } from "./PresenceTemplate";
 import type { ReadingOverlaySettings } from "./ReadingOverlaySettings";
 
 export type Settings = { 
@@ -63,6 +64,23 @@ vn_open_texthooker: boolean,
  * Ask before logging a VN session instead of logging on exit.
  */
 vn_confirm_before_log: boolean, 
+/**
+ * Suggest visual novel engines and emulated games that are not in the
+ * library (`detect.rs`). Suggestions wait in Pending.
+ */
+vn_auto_detect: boolean, 
+/**
+ * Also suggest Steam games without a visual novel engine.
+ */
+auto_detect_steam_games: boolean, 
+/**
+ * `LEProc.exe` of Locale Emulator, for Play with a Japanese locale.
+ */
+locale_emulator_path: string | null, 
+/**
+ * `ntleas.exe` of NTLEA, the other locale tool.
+ */
+ntlea_path: string | null, 
 /**
  * Show the floating session window above other applications.
  */
@@ -171,7 +189,12 @@ texthooker_clipboard: boolean, texthooker_prevent_duplicates: boolean,
  * Drop Chinese lines from hooks that send a translation along with the
  * Japanese (AIR and other dual-language releases). Every input source.
  */
-texthooker_filter_chinese: boolean, native_hook_text_filters: NativeHookTextFilters, texthooker_font_size: number, texthooker_font_family: string, texthooker_line_spacing: number, texthooker_line_gap: number, texthooker_vertical: boolean, 
+texthooker_filter_chinese: boolean, 
+/**
+ * Drop the copies and parts of a line that arrive soon after it
+ * (`line_echoes.rs`). Every input source.
+ */
+texthooker_skip_echoes: boolean, native_hook_text_filters: NativeHookTextFilters, texthooker_font_size: number, texthooker_font_family: string, texthooker_line_spacing: number, texthooker_line_gap: number, texthooker_vertical: boolean, 
 /**
  * Theme applied only inside the reader, like the web client's own picker.
  */
@@ -239,9 +262,39 @@ discord_profile_button: boolean, discord_large_image: string,
  * focus (or AFK) instead of wiping it. Off restores the privacy-first
  * behaviour of clearing the presence whenever time is not being counted.
  */
-discord_show_idle: boolean, share_activity: boolean, theme: string, 
+discord_show_idle: boolean, 
+/**
+ * Global shortcut that captures the focused game window. Empty is off.
+ */
+screenshot_shortcut: string, 
+/**
+ * The presence builder: line templates with variables.
+ */
+discord_template: PresenceTemplate, share_activity: boolean, theme: string, 
 /**
  * UI language: `en` or `es`, same pair the web app supports. Empty means
  * "follow the system", resolved by the frontend on first run.
  */
-language: string, };
+language: string, 
+/**
+ * Master switch for everything Jiten. Off, nothing of it shows or runs.
+ * The API key is not here: it lives in `kv` and never reaches the UI.
+ */
+jiten_enabled: boolean, 
+/**
+ * Mirror delivered logs to the title's Jiten media list.
+ */
+jiten_mirror_logs: boolean, 
+/**
+ * Parse text with Jiten in the texthooker, overlay and manga reader.
+ */
+jiten_reader: boolean, jiten_color_words: boolean, 
+/**
+ * How words are marked, as JSON (`src/lib/wordStyle.ts`). Empty = the
+ * default theme. Only the frontend reads it.
+ */
+jiten_word_style: string, 
+/**
+ * Study deck "Add to deck" puts words in (`userStudyDeckId`).
+ */
+jiten_study_deck_id: number | null, jiten_api_base_url: string, };

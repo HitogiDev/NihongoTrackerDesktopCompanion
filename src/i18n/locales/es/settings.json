@@ -91,7 +91,33 @@
     "openTexthooker": "Abrir el texthooker automáticamente",
     "confirm": "Confirmar antes de registrar la sesión",
     "afk": "Pausa por inactividad (segundos)",
-    "afkHint": "0 = nunca"
+    "afkHint": "0 = nunca",
+    "autoDetect": "Sugerir novelas y juegos emulados que no están en la biblioteca",
+    "autoDetectHint": "Se reconocen por su motor. Las sugerencias esperan en Pendientes tras un minuto en primer plano.",
+    "autoDetectSteam": "Sugerir también juegos de Steam sin motor de novela",
+    "clearIgnored": "Volver a sugerir los programas ignorados",
+    "clearedIgnored": "Se volverá a sugerir {{count}} programa",
+    "clearedIgnored_other": "Se volverán a sugerir {{count}} programas",
+    "launchers": "Herramientas de idioma para Jugar",
+    "localeEmulator": "Locale Emulator (LEProc.exe)",
+    "ntlea": "NTLEA (ntleas.exe)",
+    "browse": "Elegir",
+    "clear": "Quitar",
+    "tools": {
+      "search": "Buscar en este equipo",
+      "found_one": "Se encontró {{count}} herramienta de idioma",
+      "found_other": "Se encontraron {{count}} herramientas de idioma",
+      "notFound": "No se encontró ninguna herramienta de idioma",
+      "download": "Descargar Locale Emulator",
+      "downloadHint": "Versión oficial 2.5.0.1 (150 KB, LGPL-3.0), comprobada antes de guardarla. Algunos antivirus la marcan porque cambia cómo arranca el juego.",
+      "installed": "Locale Emulator está listo",
+      "getNtlea": "Conseguir NTLEA",
+      "errors": {
+        "offline": "No se pudo descargar Locale Emulator. Revisa la conexión e inténtalo de nuevo.",
+        "checksum": "El archivo descargado no es la versión oficial, así que no se guardó.",
+        "disk": "No se pudo guardar Locale Emulator en la carpeta de la app."
+      }
+    }
   },
   "app": {
     "overlay": "Panel flotante de sesión",
@@ -149,7 +175,9 @@
     "characters": "Caracteres japoneses restantes: {{count}}",
     "save": "Guardar filtros",
     "saved": "Filtros guardados",
-    "failed": "No se pudieron aplicar los filtros: {{message}}"
+    "failed": "No se pudieron aplicar los filtros: {{message}}",
+    "echoes": "Omitir líneas repetidas y fusionadas",
+    "echoesHint": "Conserva la primera copia cuando llega la línea, la línea con el nombre del personaje o una parte de ella en menos de 3 segundos. Una línea que crece letra a letra conserva solo su primera parte."
   },
   "platform": {
     "title": "Compatibilidad del sistema",
@@ -212,6 +240,7 @@
     "readingOverlay": "Overlay de lectura",
     "dictionaries": "Diccionarios",
     "anki": "Anki",
+    "jiten": "Jiten",
     "discord": "Discord",
     "app": "Apariencia y app",
     "backup": "Copias y actualizaciones",
@@ -326,5 +355,9 @@
     "downloading": "Descargando tus logs…",
     "update": "Actualizar ahora",
     "failed": "No se pudo actualizar la copia: {{message}}"
+  },
+  "update": {
+    "whatsNew": "Novedades de la versión {{version}}",
+    "gotIt": "Entendido"
   }
 }

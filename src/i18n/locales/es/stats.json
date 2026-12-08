@@ -93,17 +93,35 @@
     "day": "{{xp}} XP · {{time}} · {{count}} log",
     "day_other": "{{xp}} XP · {{time}} · {{count}} logs",
     "year": "Año",
-    "yearTitle": "El año día a día"
+    "yearTitle": "El año día a día",
+    "started": "empezaste una obra",
+    "finished": "terminaste una obra",
+    "startedOn": "Empezaste: {{works}}",
+    "finishedOn": "Terminaste: {{works}}",
+    "markColors": "Colores de los medios",
+    "startedLabel": "Empezada",
+    "finishedLabel": "Terminada",
+    "untitled": "Obra sin título",
+    "chars": "{{value}} carácter",
+    "chars_other": "{{value}} caracteres",
+    "episodes": "{{value}} episodio",
+    "episodes_other": "{{value}} episodios",
+    "logs": "{{count}} log",
+    "logs_other": "{{count}} logs",
+    "moreWorks": "{{count}} obra más",
+    "moreWorks_other": "{{count}} obras más"
   },
   "home": {
     "title": "Inmersión",
-    "scope": "última {{count}} semana",
-    "scope_other": "últimas {{count}} semanas",
     "more": "Todas las estadísticas",
-    "activeDays": "Días activos",
-    "time": "Tiempo",
-    "xp": "XP",
-    "bestDay": "Mejor día (XP)"
+    "daysYear_one": "{{count}} día en el último año",
+    "daysYear_other": "{{count}} días en el último año",
+    "daysWeeks_one": "{{count}} día en {{weeks}} semanas",
+    "daysWeeks_other": "{{count}} días en {{weeks}} semanas",
+    "streak_one": "racha: {{count}} día",
+    "streak_other": "racha: {{count}} días",
+    "best_one": "mejor: {{count}} día",
+    "best_other": "mejor: {{count}} días"
   },
   "hints": {
     "chars": "Caracteres en logs de {{types}}",
@@ -163,5 +181,15 @@
     "missing": "Aún no hay copia sin conexión. Se descargará la próxima vez que haya conexión.",
     "enable": "Activa las estadísticas sin conexión para verlas sin internet.",
     "openSettings": "Abrir Ajustes"
+  },
+  "recap": {
+    "title": "Esta semana",
+    "days_one": "Día {{count}} de 7",
+    "days_other": "Día {{count}} de 7",
+    "time": "Tiempo de inmersión",
+    "chars": "Caracteres",
+    "xp": "XP",
+    "vsLast": "{{percent}} % frente a toda la semana pasada",
+    "noBase": "Nada registrado la semana pasada"
   }
 }

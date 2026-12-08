@@ -1,4 +1,7 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import { useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { JitenText } from '../../../components/jiten/JitenText';
+import { splitByLines } from '../../../lib/jitenTokens';
+import { useJitenParse, useJitenReader, useJitenStore } from '../../../store/useJitenStore';
 import { useTranslation } from 'react-i18next';
 import { Copy, Pickaxe } from 'lucide-react';
 import type { MokuroPage, TextLayerMode } from '../../../lib/types';
@@ -42,6 +45,12 @@ export function TextLayer({ page, pageIndex, size, mode, lineContext, onPointer,
   mining: string | null;
 }) {
   const { t } = useTranslation('mangaReader');
+  // Jiten parses each block as one text (`blockText`); its words come back
+  // cut per line.
+  const jiten = useJitenReader();
+  const texts = useMemo(() => (page?.blocks ?? []).map(blockText).filter(Boolean), [page]);
+  useJitenParse(texts, jiten.reader && mode !== 'hidden');
+  useJitenStore((s) => s.version);
   if (mode === 'hidden' || !page || page.blocks.length === 0 || page.img_width <= 0) return null;
   const scale = size.width / page.img_width;
   const total = page.blocks.filter((block) => blockText(block)).length;
@@ -54,6 +63,7 @@ export function TextLayer({ page, pageIndex, size, mode, lineContext, onPointer,
         const box = blockBox(block, scale, page.img_width, page.img_height > 0 ? page.img_height : Infinity);
         const placed = linePlacements(block, scale, box);
         const busy = mining === `${pageIndex}:${index}`;
+        const lineTokens = jiten.reader ? splitByLines(block.lines, useJitenStore.getState().tokens(text)) : null;
         const hovered = (element: HTMLElement): HoveredBlock => ({ text, element, page: pageIndex, block: index });
         const place = (element: HTMLElement) => {
           element.dataset.actions = element.getBoundingClientRect().top < ACTIONS_ROOM_PX ? 'below' : 'above';
@@ -92,7 +102,11 @@ export function TextLayer({ page, pageIndex, size, mode, lineContext, onPointer,
           >
             {/* In mokuro's order in the DOM (selection, copy, screen readers),
                 each where it is on the page when the block says so. */}
-            {block.lines.map((line, lineIndex) => <span key={lineIndex} className="manga-line" style={placed?.[lineIndex]}>{line}</span>)}
+            {block.lines.map((line, lineIndex) => (
+              <span key={lineIndex} className="manga-line" style={placed?.[lineIndex]}>
+                {lineTokens ? <JitenText text={line} tokens={lineTokens[lineIndex]} color={jiten.color} /> : line}
+              </span>
+            ))}
             <div
               className="manga-block-actions"
               data-busy={busy || undefined}

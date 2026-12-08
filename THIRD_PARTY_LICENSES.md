@@ -106,7 +106,45 @@ install dialog, each checked against the SHA-256 pinned in
   Classpath Exception. The unmodified binaries from
   [adoptium/temurin21-binaries](https://github.com/adoptium/temurin21-binaries/releases),
   built from [OpenJDK](https://openjdk.org/); used only to run Suwayomi-Server.
+- **Locale Emulator** 2.5.0.1, by Paddy Xu, GNU Lesser General Public License
+  version 3. Downloaded only when the user asks, unmodified, from the official
+  release at
+  [github.com/xupefei/Locale-Emulator](https://github.com/xupefei/Locale-Emulator/releases/tag/v2.5.0.1),
+  where its source code is. The app checks the size and SHA-256 of the file
+  and leaves out `LEUpdater.exe` and `LEInstaller.exe`. Play starts the
+  game through `LEProc.exe`; no code of it is copied into the app.
 
 Extensions installed in that server (for example from the
 [Keiyoushi](https://keiyoushi.github.io) store) are third-party code under
 their own licenses; the app neither ships nor modifies them.
+
+## shiori
+
+Parts of the detection and launch code are adapted from
+[shiori](https://github.com/lennmoe/shiori) (Rust): `src-tauri/src/engines.rs`
+(engine recognition and title cleanup), `emulators.rs`, `steam.rs`,
+`launcher.rs`, the title rules in `title_parser.rs`, and the segment rules
+of the presence templates in `presence_template.rs`. Each file names its
+source in its first comment.
+
+MIT License
+
+Copyright (c) 2026 len.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

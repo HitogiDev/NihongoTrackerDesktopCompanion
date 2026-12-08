@@ -26,5 +26,18 @@
   "loadFailed": "No se pudieron cargar los logs pendientes.",
   "outboxLoadFailed": "No se pudo cargar la cola de envío.",
   "mangaVolume": "{{volume}} · Lector de manga",
-  "linkHint": "Vincula la serie en la biblioteca de manga para registrarla sin pasar por aquí."
+  "linkHint": "Vincula la serie en la biblioteca de manga para registrarla sin pasar por aquí.",
+  "detected": {
+    "title": "Detectadas sin entrada en la biblioteca",
+    "counted": "{{count}} min contados",
+    "noMatch": "Sin coincidencia",
+    "searching": "Buscando…",
+    "link": "Vincular",
+    "linkHint": "La añade a la biblioteca. El tiempo contado pasa a Pendientes de confirmar.",
+    "search": "Buscar",
+    "ignore": "No es una obra",
+    "linked": "{{title}} está en la biblioteca",
+    "ignored": "No se volverá a sugerir {{name}}",
+    "failed": "No se pudo guardar: {{message}}"
+  }
 }

@@ -1,4 +1,4 @@
-import { Activity, BarChart3, BookImage, BookmarkPlus, Inbox, Library, Trophy, UsersRound, type LucideIcon } from 'lucide-react';
+import { Activity, BarChart3, BookImage, BookmarkPlus, Camera, Inbox, Library, Trophy, UsersRound, type LucideIcon } from 'lucide-react';
 
 export type NavItem = { to: string; labelKey: string; icon: LucideIcon; shortcut: string; end?: boolean; badge?: 'pending' };
 
@@ -11,6 +11,7 @@ export const TRACKER_NAV: NavItem[] = [
   // 7, not 4: the shortcuts people already use keep their sections.
   { to: '/manga', labelKey: 'manga', icon: BookImage, shortcut: '7' },
   { to: '/mining', labelKey: 'mining', icon: BookmarkPlus, shortcut: '4' },
+  { to: '/screenshots', labelKey: 'screenshots', icon: Camera, shortcut: '9' },
 ];
 
 export const COMMUNITY_NAV: NavItem[] = [

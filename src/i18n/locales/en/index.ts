@@ -18,6 +18,8 @@ import readingOverlay from './readingOverlay.json';
 import manga from './manga.json';
 import mangaReader from './mangaReader.json';
 import stats from './stats.json';
+import jiten from './jiten.json';
+import screenshots from './screenshots.json';
 
 export default {
   celebration,
@@ -30,6 +32,8 @@ export default {
   manga,
   mangaReader,
   stats,
+  jiten,
+  screenshots,
   common,
   nav,
   dashboard,

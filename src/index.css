@@ -575,3 +575,7 @@ textarea,
 .th-line-list::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
 }
+
+/* Jiten reader: how words are marked (`.jiten-word.jw-<state>`) is a
+   stylesheet per window built from the word style (`lib/wordStyle.ts`,
+   `JitenWordStyle`), not rules here. */

@@ -46,6 +46,7 @@ import type {
   OutboxItem,
   PendingItem,
   ProcessEntry,
+  ProgramGuess,
   RankingRow,
   RecentLog,
   Settings,
@@ -64,6 +65,20 @@ import type {
   StatsQuery,
   LocalStatsStatus,
   UserStats,
+  DetectedWork,
+  LinkMedia,
+  RouteChoices,
+  PresenceTemplate,
+  Screenshot,
+  LocaleTools,
+  LibraryProgress,
+  WhatsNew,
+  FilledLines,
+  JitenAction,
+  JitenParse,
+  JitenStatus,
+  JitenStudyDeck,
+  JitenWordState,
 } from './types';
 
 // Every Rust command in one place, typed. Argument names must match the Rust
@@ -89,6 +104,9 @@ export const ipc = {
   // tracker
   getTrackerState: () => invoke<TrackerSnapshot>('get_tracker_state'),
   listProcesses: () => invoke<ProcessEntry[]>('list_processes'),
+  /** A chosen file (`path`) or a running process (`pid`), read for the add form. */
+  inspectProgram: (target: { path?: string; pid?: number }) =>
+    invoke<ProgramGuess>('inspect_program', { path: target.path ?? null, pid: target.pid ?? null }),
   mpvSetupPlan: (player: string) => invoke<MpvSetup>('mpv_setup_plan', { player }),
   mpvSetupApply: (player: string) => invoke<MpvSetup>('mpv_setup_apply', { player }),
   platformSupported: () => invoke<boolean>('platform_supported'),
@@ -157,6 +175,21 @@ export const ipc = {
   // Discord Rich Presence
   /** The very same decision the watcher publishes, for the settings preview. */
   discordPreview: () => invoke<DiscordPreview>('discord_preview'),
+
+  // screenshots of game windows
+  takeScreenshot: () => invoke<Screenshot>('take_screenshot'),
+  detectLocaleTools: () => invoke<LocaleTools>('detect_locale_tools'),
+  libraryProgress: () => invoke<LibraryProgress>('library_progress'),
+  installLocaleEmulator: () => invoke<string>('install_locale_emulator'),
+  whatsNew: () => invoke<WhatsNew | null>('whats_new'),
+  dismissWhatsNew: () => invoke<void>('dismiss_whats_new'),
+  listScreenshots: () => invoke<Screenshot[]>('list_screenshots'),
+  /** Base64 PNG (`full`) or JPEG thumbnail. */
+  screenshotImage: (id: string, full: boolean) => invoke<string>('screenshot_image', { id, full }),
+  deleteScreenshot: (id: string) => invoke<void>('delete_screenshot', { id }),
+  exportImage: (path: string, data: string) => invoke<void>('export_image', { path, data }),
+  discordTemplatePreview: (template: PresenceTemplate) =>
+    invoke<FilledLines>('discord_template_preview', { template }),
   discordBlacklist: () => invoke<BlacklistEntry[]>('discord_blacklist'),
   addDiscordBlacklist: (entry: BlacklistEntry) =>
     invoke<BlacklistEntry[]>('add_discord_blacklist', { entry }),
@@ -182,6 +215,18 @@ export const ipc = {
   selectNativeHook: (exe: string, hookCode: string) =>
     invoke<void>('select_native_hook', { exe, hookCode }),
   launchProgram: (path: string) => invoke<void>('launch_program', { path }),
+  /** Play: the work's locale tool, Steam, or a direct start. */
+  launchWork: (exe: string) => invoke<void>('launch_work', { exe }),
+  /** The routes of a VN and the one a title hint points to. */
+  vnRouteChoices: (mediaId: string, hint: LogPayload['_route'] | null) =>
+    invoke<RouteChoices>('vn_route_choices', { mediaId, hint }),
+
+  // works detected without a library entry
+  listDetectedWorks: () => invoke<DetectedWork[]>('list_detected_works'),
+  linkDetectedWork: (key: string, media: LinkMedia, logTime: boolean) =>
+    invoke<VnApp[]>('link_detected_work', { key, media, logTime }),
+  ignoreDetectedWork: (key: string) => invoke<void>('ignore_detected_work', { key }),
+  clearIgnoredDetectedWorks: () => invoke<number>('clear_ignored_detected_works'),
 
   // texthooker
   hookerState: () => invoke<HookerState>('hooker_state'),
@@ -384,6 +429,23 @@ export const ipc = {
       offset,
       maxResults,
     }),
+
+  // Jiten (optional; every call fails with `jiten-inactive` while it is off)
+  jitenStatus: () => invoke<JitenStatus>('jiten_status'),
+  /** Checked against Jiten before it is kept; the key never comes back. */
+  jitenSetKey: (key: string) => invoke<JitenStatus>('jiten_set_key', { key }),
+  jitenClearKey: () => invoke<JitenStatus>('jiten_clear_key'),
+  jitenParse: (texts: string[]) => invoke<JitenParse>('jiten_parse', { texts }),
+  jitenWordAction: (
+    wordId: number,
+    readingIndex: number,
+    action: JitenAction,
+    sentence?: string | null,
+    /** The line's work; Rust adds its title as the word's source. */
+    contentId?: string | null,
+  ) => invoke<JitenWordState>('jiten_word_action', { wordId, readingIndex, action, sentence, contentId }),
+  jitenStudyDecks: () => invoke<JitenStudyDeck[]>('jiten_study_decks'),
+  jitenRetryMirror: () => invoke<void>('jiten_retry_mirror'),
 };
 
 /** Event channel names emitted from Rust. */
@@ -396,6 +458,7 @@ export const events = {
   hookerLine: 'texthooker://line',
   hookerContext: 'texthooker://context',
   mined: 'mining://changed',
+  screenshots: 'screenshots://changed',
   overlayNavigate: 'overlay://navigate',
   hookerStatus: 'texthooker://status',
   hookerTimer: 'texthooker://timer',
@@ -433,4 +496,8 @@ export const events = {
   mangaOcrProgress: 'manga://ocr-progress',
   /** `ExtStatus`: the extensions server or its installation changed. */
   mangaExtStatus: 'manga://ext-status',
+  /** `JitenStatus`: the Jiten integration was switched, keyed or refused. */
+  jitenStatus: 'jiten://status',
+  /** `JitenWordState`: a word's known state changed from any window. */
+  jitenWordState: 'jiten://word-state',
 } as const;

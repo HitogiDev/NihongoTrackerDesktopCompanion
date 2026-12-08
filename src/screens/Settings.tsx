@@ -10,6 +10,7 @@ import { AppSection } from './settings/AppSection';
 import { BackupSection } from './settings/BackupSection';
 import { DictionariesSection } from './settings/DictionariesSection';
 import { DiscordSection } from './settings/DiscordSection';
+import { JitenSection } from './settings/JitenSection';
 import { MangaSection } from './settings/MangaSection';
 import { NovelsSection } from './settings/NovelsSection';
 import { ReadingOverlaySection } from './settings/ReadingOverlaySection';
@@ -130,6 +131,7 @@ export default function SettingsScreen() {
           {section === 'readingOverlay' ? <ReadingOverlaySection /> : null}
           {section === 'dictionaries' ? <DictionariesSection /> : null}
           {section === 'anki' ? <AnkiSection settings={settings} /> : null}
+          {section === 'jiten' ? <JitenSection settings={settings} /> : null}
           {section === 'discord' ? <DiscordSection settings={settings} /> : null}
           {section === 'app' ? <AppSection settings={settings} /> : null}
           {section === 'backup' ? <BackupSection /> : null}

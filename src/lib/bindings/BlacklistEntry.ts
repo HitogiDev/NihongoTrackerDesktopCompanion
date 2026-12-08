@@ -16,4 +16,8 @@ kind: string,
 /**
  * What to call it in the settings list.
  */
-label: string, };
+label: string, 
+/**
+ * `block` publishes nothing, `generic` publishes the generic presence.
+ */
+mode: string, };

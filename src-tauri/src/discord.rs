@@ -153,6 +153,45 @@ fn epoch_of(iso: &str) -> i64 {
         .unwrap_or_else(|_| chrono::Utc::now().timestamp())
 }
 
+/// The privacy entry of a work: `Err` when it blocks the presence, `Ok(true)`
+/// when it asks for the generic presence.
+fn listed(entry: Option<&BlacklistEntry>) -> Result<bool, &BlacklistEntry> {
+    match entry {
+        Some(entry) if entry.mode == "generic" => Ok(true),
+        Some(entry) => Err(entry),
+        None => Ok(false),
+    }
+}
+
+/// Applies the presence builder of the settings. A generic presence stays fixed.
+fn templated(mut presence: Presence, settings: &Settings, extra: crate::presence_template::Vars) -> Presence {
+    let template = &settings.discord_template;
+    if presence.generic || !template.enabled {
+        return presence;
+    }
+    let mut vars: crate::presence_template::Vars = vec![
+        ("activity", presence.details.clone()),
+        ("title", presence.large_text.clone()),
+        ("progress", presence.state.clone()),
+    ];
+    for name in crate::presence_template::VARIABLES {
+        if !vars.iter().any(|(key, _)| *key == name) {
+            let value = extra.iter().find(|(key, _)| *key == name).map(|(_, v)| v.clone());
+            vars.push((name, value.unwrap_or_default()));
+        }
+    }
+    let fallback = crate::presence_template::FilledLines {
+        details: presence.details.clone(),
+        state: presence.state.clone(),
+        large_text: presence.large_text.clone(),
+    };
+    let lines = crate::presence_template::fill_lines(template, &vars, &fallback);
+    presence.details = lines.details;
+    presence.state = lines.state;
+    presence.large_text = lines.large_text;
+    presence
+}
+
 fn blacklisted<'a>(list: &'a [BlacklistEntry], key: &str) -> Option<&'a BlacklistEntry> {
     let needle = key.trim().to_lowercase();
     if needle.is_empty() {
@@ -170,19 +209,18 @@ pub fn manga_privacy<'a>(
     blacklist: &'a [BlacklistEntry],
 ) -> Result<Reason, &'a BlacklistEntry> {
     let series_key = format!("manga:{}", manga.series_id);
-    if let Some(entry) = manga
-        .media_id
-        .as_deref()
-        .and_then(|id| blacklisted(blacklist, id))
-        .or_else(|| blacklisted(blacklist, &series_key))
-    {
-        return Err(entry);
-    }
+    let private = listed(
+        manga
+            .media_id
+            .as_deref()
+            .and_then(|id| blacklisted(blacklist, id))
+            .or_else(|| blacklisted(blacklist, &series_key)),
+    )?;
     Ok(if manga.is_adult {
         Reason::Adult
     } else if manga.media_id.is_none() {
         Reason::Unresolved
-    } else if settings.discord_generic_mode {
+    } else if settings.discord_generic_mode || private {
         Reason::Generic
     } else {
         Reason::Full
@@ -196,16 +234,13 @@ pub fn vn_privacy<'a>(
     settings: &Settings,
     blacklist: &'a [BlacklistEntry],
 ) -> Result<Reason, &'a BlacklistEntry> {
-    if let Some(entry) =
-        blacklisted(blacklist, &vn.content_id).or_else(|| blacklisted(blacklist, &vn.exe))
-    {
-        return Err(entry);
-    }
+    let private =
+        listed(blacklisted(blacklist, &vn.content_id).or_else(|| blacklisted(blacklist, &vn.exe)))?;
     Ok(if vn.media_type == "vn" && vn.is_adult_image == Some(true) {
         Reason::AdultImage
     } else if (vn.media_type != "vn" || vn.is_adult_image.is_none()) && vn.is_adult {
         Reason::Adult
-    } else if settings.discord_generic_mode {
+    } else if settings.discord_generic_mode || private {
         Reason::Generic
     } else {
         Reason::Full
@@ -221,17 +256,14 @@ pub fn anime_privacy<'a>(
 ) -> Result<Reason, &'a BlacklistEntry> {
     let media = anime.media.as_ref();
     let content_id = media.map(|m| m.content_id.as_str()).unwrap_or_default();
-    if let Some(entry) =
-        blacklisted(blacklist, content_id).or_else(|| blacklisted(blacklist, &anime.player))
-    {
-        return Err(entry);
-    }
+    let private =
+        listed(blacklisted(blacklist, content_id).or_else(|| blacklisted(blacklist, &anime.player)))?;
     // An unresolved episode only has the release file name to go on, which
     // is exactly the kind of string nobody wants broadcast.
     Ok(match media {
         Some(m) if m.is_adult => Reason::Adult,
         None => Reason::Unresolved,
-        Some(_) if settings.discord_generic_mode => Reason::Generic,
+        Some(_) if settings.discord_generic_mode || private => Reason::Generic,
         Some(_) => Reason::Full,
     })
 }
@@ -280,7 +312,7 @@ pub fn decide(
             };
             let hide = reason != Reason::Full;
             return Decision::Show {
-                presence: Presence {
+                presence: templated(Presence {
                     details: if hide {
                         crate::i18n::discord_generic(lang).to_string()
                     } else if counting {
@@ -288,7 +320,14 @@ pub fn decide(
                     } else {
                         crate::i18n::discord_idling(lang, &vn.media_title)
                     },
-                    state: crate::i18n::discord_chars(lang, vn.session_chars),
+                    // A section can name a heroine, so only a full presence shows it.
+                    state: match vn.section.as_deref() {
+                        Some(section) if !hide => {
+                            let line = format!("{section} · {}", crate::i18n::discord_chars(lang, vn.session_chars));
+                            line.chars().take(128).collect()
+                        }
+                        _ => crate::i18n::discord_chars(lang, vn.session_chars),
+                    },
                     large_image: match (hide, vn.image.as_deref()) {
                         (false, Some(image)) if !image.is_empty() => image.to_string(),
                         _ => settings.discord_large_image.clone(),
@@ -303,7 +342,11 @@ pub fn decide(
                     watching: false,
                     button,
                     generic: hide,
-                },
+                }, settings, vec![
+                    ("section", vn.section.clone().unwrap_or_default()),
+                    ("chars", crate::i18n::discord_chars(lang, vn.session_chars)),
+                    ("lines", vn.session_lines.to_string()),
+                ]),
                 reason,
             };
         }
@@ -324,7 +367,7 @@ pub fn decide(
             let hide = reason != Reason::Full;
             let title = manga.title().to_string();
             return Decision::Show {
-                presence: Presence {
+                presence: templated(Presence {
                     details: if hide {
                         crate::i18n::discord_generic(lang).to_string()
                     } else if manga.counting {
@@ -341,7 +384,10 @@ pub fn decide(
                     watching: false,
                     button,
                     generic: hide,
-                },
+                }, settings, vec![
+                    ("chars", crate::i18n::discord_chars(lang, manga.chars_read)),
+                    ("pages", manga.pages_read.to_string()),
+                ]),
                 reason,
             };
         }
@@ -370,7 +416,7 @@ pub fn decide(
             _ => (epoch_of(&anime.started_at), None),
         };
         return Decision::Show {
-            presence: Presence {
+            presence: templated(Presence {
                 details: if hide {
                     crate::i18n::discord_generic(lang).to_string()
                 } else {
@@ -391,7 +437,9 @@ pub fn decide(
                 watching: true,
                 button,
                 generic: hide,
-            },
+            }, settings, vec![
+                ("episode", anime.parsed.episode.map(|e| e.to_string()).unwrap_or_default()),
+            ]),
             reason,
         };
     }
@@ -761,7 +809,61 @@ pub(crate) mod tests {
             started_at: "2026-08-12T20:00:00Z".into(),
             session_chars: 12_400,
             session_lines: 300,
+            section: None,
+            last_section: None,
+            route_hint: None,
+            title_seen: String::new(),
         }
+    }
+
+    #[test]
+    fn a_template_changes_only_a_full_presence() {
+        let mut settings = settings();
+        settings.discord_template = crate::presence_template::PresenceTemplate {
+            enabled: true,
+            details: "{title} · {section}".into(),
+            state: "{lines} lines".into(),
+            large_text: "{title}".into(),
+        };
+        let mut session = vn(false);
+        session.section = Some("Asuka Route".into());
+        let snap = TrackerSnapshot { vn: Some(session.clone()), ..Default::default() };
+        let Decision::Show { presence, .. } = decide(&snap, &settings, &[], NOW) else { panic!("shown") };
+        assert_eq!(presence.details, format!("{} · Asuka Route", session.media_title));
+        assert_eq!(presence.state, "300 lines");
+
+        session.is_adult = true;
+        let snap = TrackerSnapshot { vn: Some(session.clone()), ..Default::default() };
+        let Decision::Show { presence, .. } = decide(&snap, &settings, &[], NOW) else { panic!("shown") };
+        assert!(presence.generic);
+        assert!(![&presence.details, &presence.state, &presence.large_text].iter().any(|t| t.contains(&vn(false).media_title)));
+    }
+
+    #[test]
+    fn a_private_work_shows_the_generic_presence() {
+        let session = vn(false);
+        let mut private = entry(&session.content_id, "media");
+        private.mode = "generic".into();
+        let snap = TrackerSnapshot { vn: Some(session), ..Default::default() };
+        let Decision::Show { presence, reason } = decide(&snap, &settings(), &[private], NOW) else {
+            panic!("a private work still shows a generic presence")
+        };
+        assert_eq!(reason, Reason::Generic);
+        assert!(![&presence.details, &presence.state, &presence.large_text].iter().any(|t| t.contains(&vn(false).media_title)));
+    }
+
+    #[test]
+    fn the_section_shows_only_in_a_full_presence() {
+        let mut session = vn(false);
+        session.section = Some("Asuka Route".into());
+        let snap = TrackerSnapshot { vn: Some(session.clone()), ..Default::default() };
+        let Decision::Show { presence, .. } = decide(&snap, &settings(), &[], NOW) else { panic!("shown") };
+        assert!(presence.state.starts_with("Asuka Route · "), "{}", presence.state);
+
+        session.is_adult = true;
+        let snap = TrackerSnapshot { vn: Some(session), ..Default::default() };
+        let Decision::Show { presence, .. } = decide(&snap, &settings(), &[], NOW) else { panic!("shown") };
+        assert!(!presence.state.contains("Asuka"), "a generic presence never names the route");
     }
 
     fn anime(media: Option<MediaMatch>) -> AnimeSession {
@@ -940,6 +1042,7 @@ pub(crate) mod tests {
             key: key.into(),
             kind: kind.into(),
             label: "hidden".into(),
+            mode: "block".into(),
         }
     }
 

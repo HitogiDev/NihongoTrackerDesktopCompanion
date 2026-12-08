@@ -52,7 +52,7 @@ fn capture_focused_work(app: &AppHandle, exe: &str, id: &str) -> Option<()> {
     let refresh = refresh.with_cmd(UpdateKind::OnlyIfNotSet);
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(foreground.pid)]), true, refresh);
     let process = system.process(Pid::from_u32(foreground.pid))?;
-    if !crate::platform::process_key(process).eq_ignore_ascii_case(exe) {
+    if !crate::platform::process_key(process).eq_ignore_ascii_case(crate::emulators::split_key(exe).0) {
         return None;
     }
     let folder = app.path().app_data_dir().ok()?.join("mined");

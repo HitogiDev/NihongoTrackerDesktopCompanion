@@ -12,6 +12,7 @@ import { USER_STATS_KEY } from './hooks/useUserStats';
 // Every window loads this same bundle, so each screen is its own chunk: the
 // session overlay should not parse the whole texthooker to show a timer.
 const LogCelebrationHost = lazy(() => import('./components/LogCelebrationHost'));
+const WhatsNewModal = lazy(() => import('./components/WhatsNewModal'));
 const QuickLogModal = lazy(() => import('./components/QuickLogModal').then((m) => ({ default: m.QuickLogModal })));
 const Dashboard = lazy(() => import('./screens/Dashboard'));
 const StatsScreen = lazy(() => import('./screens/Stats'));
@@ -23,6 +24,7 @@ const ExtBrowseScreen = lazy(() => import('./screens/manga/ext/ExtBrowse'));
 const ExtMangaScreen = lazy(() => import('./screens/manga/ext/ExtMangaScreen'));
 const MangaReader = lazy(() => import('./screens/manga/reader/MangaReader'));
 const MiningScreen = lazy(() => import('./screens/Mining'));
+const ScreenshotsScreen = lazy(() => import('./screens/Screenshots'));
 const TexthookerScreen = lazy(() => import('./screens/Texthooker'));
 const SettingsScreen = lazy(() => import('./screens/Settings'));
 const RankingScreen = lazy(() => import('./screens/Ranking'));
@@ -180,6 +182,7 @@ export default function App() {
               <Route path="/manga/ext/manga/:mangaId" element={<ExtMangaScreen />} />
               <Route path="/manga/:seriesId" element={<MangaSeriesScreen />} />
               <Route path="/mining" element={<MiningScreen />} />
+              <Route path="/screenshots" element={<ScreenshotsScreen />} />
               <Route path="/ranking" element={<RankingScreen />} />
               <Route path="/social" element={<SocialScreen />} />
               <Route path="/texthooker" element={<TexthookerScreen />} />
@@ -193,6 +196,7 @@ export default function App() {
       </main>
       <Suspense fallback={null}>
         <LogCelebrationHost />
+        {configured && !isReader && !isOnboarding ? <WhatsNewModal /> : null}
         <QuickLogModal open={quickLogOpen} onClose={closeQuickLog} reason={quickLogReason} />
       </Suspense>
       <Toaster />

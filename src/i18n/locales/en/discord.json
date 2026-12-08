@@ -26,14 +26,40 @@
     }
   },
   "blacklist": {
-    "title": "Never show these",
-    "hint": "Publishes nothing for these, not even the generic activity.",
+    "title": "Privacy per work",
+    "hint": "Hide publishes nothing. Generic shows the activity without the title or cover.",
     "addMedia": "Add a work",
     "processPlaceholder": "game.exe or mpv",
     "empty": "Nothing hidden yet.",
     "kind": {
       "media": "Work",
       "process": "Program"
+    },
+    "modeLabel": "What to publish",
+    "mode": {
+      "block": "Hide",
+      "generic": "Generic"
     }
+  },
+  "builder": {
+    "enable": "Custom presence lines",
+    "enableHint": "Adult, unresolved, and private works keep the generic presence.",
+    "line": {
+      "details": "First line",
+      "state": "Second line",
+      "large_text": "Cover text"
+    },
+    "variables": "Variables (an empty one removes its part of the line)",
+    "var": {
+      "activity": "\"Reading <title>\", \"Watching <title>\"",
+      "title": "Title of the work",
+      "section": "Chapter or route from the window title",
+      "progress": "The default second line",
+      "chars": "Characters this session",
+      "lines": "Lines this session",
+      "episode": "Episode number",
+      "pages": "Manga pages this session"
+    },
+    "reset": "Restore the default lines"
   }
 }

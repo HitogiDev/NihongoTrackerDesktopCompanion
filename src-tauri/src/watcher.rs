@@ -31,6 +31,7 @@ pub fn spawn(app: AppHandle) {
         let mut processes = ProcessWatch::new();
         let mut last_emitted: Option<TrackerSnapshot> = None;
         let mut persist_countdown: u64 = 0;
+        let mut detector = crate::detect::Detector::default();
         let mut last_tick = Instant::now();
         loop {
             let settings = {
@@ -43,7 +44,7 @@ pub fn spawn(app: AppHandle) {
             let elapsed = credited_elapsed(now.duration_since(last_tick), interval);
             last_tick = now;
 
-            tick(&app, &mut processes, &mut last_emitted, &settings, elapsed, &mut persist_countdown).await;
+            tick(&app, &mut processes, &mut detector, &mut last_emitted, &settings, elapsed, &mut persist_countdown).await;
             tokio::time::sleep(Duration::from_millis(interval)).await;
         }
     });
@@ -78,6 +79,44 @@ struct ObservedProcess {
 }
 
 impl Observed {
+    /// The focused window of another program, with its class and executable,
+    /// for `detect::tick`.
+    fn focused_window(&self) -> Option<crate::detect::FocusedWindow<'_>> {
+        let pid = self.foreground_pid?;
+        if pid == std::process::id() {
+            return None;
+        }
+        let process = self.foreground_process.as_deref()?;
+        let title = self.foreground_title.as_deref()?;
+        let class = self
+            .windows
+            .iter()
+            .find(|w| w.pid == pid && w.title == title)
+            .or_else(|| self.windows.iter().find(|w| w.pid == pid))
+            .map(|w| w.class.as_str())
+            .unwrap_or("");
+        let exe_path = self
+            .running
+            .get(process)
+            .and_then(|found| found.iter().find(|p| p.pid == pid))
+            .and_then(|p| p.image_path.as_deref());
+        Some(crate::detect::FocusedWindow { process, title, class, exe_path })
+    }
+
+    /// Whether a library key runs now. An emulator key (`<exe>#<id>`) also
+    /// needs a window of that emulator that shows its game.
+    fn runs(&self, key: &str) -> bool {
+        let (exe, game) = crate::emulators::split_key(key);
+        let exe = exe.to_ascii_lowercase();
+        if !self.running.contains_key(&exe) {
+            return false;
+        }
+        let Some(game) = game else { return true };
+        self.windows.iter().any(|w| {
+            w.process == exe && crate::emulators::game_in_window(&w.process, &w.title).is_some_and(|found| found.id == game)
+        })
+    }
+
     fn active_window_summary(&self) -> (Option<String>, Option<String>) {
         if self.foreground_pid == Some(std::process::id()) {
             return (None, None);
@@ -210,6 +249,7 @@ fn observe(processes: &mut ProcessWatch, now: Instant, session_pids: &[u32]) -> 
 async fn tick(
     app: &AppHandle,
     processes: &mut ProcessWatch,
+    detector: &mut crate::detect::Detector,
     last_emitted: &mut Option<TrackerSnapshot>,
     settings: &Settings,
     elapsed: Duration,
@@ -244,6 +284,12 @@ async fn tick(
         finish_vn(app, &mut snapshot, settings).await;
     }
 
+    // Unregistered works are suggested only while no library session runs.
+    if snapshot.vn.is_none() {
+        let afk = settings.afk_timeout_secs > 0 && observed.idle_seconds >= settings.afk_timeout_secs;
+        crate::detect::tick(app, detector, settings, &vn_apps, observed.focused_window(), !afk, elapsed);
+    }
+
     snapshot.manga = crate::manga::session::tick(app, settings, elapsed, observed.idle_seconds);
 
     crate::reading_overlay::sync_session(app, &snapshot, &vn_apps, settings);
@@ -251,7 +297,7 @@ async fn tick(
     crate::reading_overlay::sync_hook(app, &snapshot.game_hook);
 
     snapshot.queued_count = state.db.queued_count();
-    snapshot.pending_count = state.db.pending_count();
+    snapshot.pending_count = state.db.pending_count() + state.db.detected_work_count();
 
     let mut current = state.tracker.write().await;
     apply_vn_timer_edit(&state, &mut snapshot);
@@ -607,12 +653,12 @@ async fn update_vn(
     let eligible = apps
         .iter()
         .filter(|a| a.enabled && if a.media_type == "game" { settings.detect_games } else { settings.detect_visual_novels })
-        .filter(|a| observed.running.contains_key(&a.exe.to_ascii_lowercase()))
+        .filter(|a| observed.runs(&a.exe))
         .collect::<Vec<_>>();
     // Prefer the foreground work. If focus moves elsewhere, retain the current
     // session rather than switching to another background process each tick.
     let running = eligible.iter().copied()
-        .find(|a| observed.foreground_process.as_deref() == Some(a.exe.as_str()))
+        .find(|a| observed.foreground_process.as_deref() == Some(crate::emulators::split_key(&a.exe).0))
         .or_else(|| eligible.iter().copied().find(|a| snapshot.vn.as_ref().is_some_and(|s| s.exe == a.exe)))
         .or_else(|| eligible.first().copied());
 
@@ -628,7 +674,7 @@ async fn update_vn(
     let vn_app = running.expect("checked above");
     let processes = observed
         .running
-        .get(&vn_app.exe.to_ascii_lowercase())
+        .get(&crate::emulators::split_key(&vn_app.exe).0.to_ascii_lowercase())
         .expect("eligible VN app has a running process");
     let process = processes
         .iter()
@@ -678,6 +724,10 @@ async fn update_vn(
             started_at: crate::db::now_iso(),
             session_chars: 0,
             session_lines: 0,
+            section: None,
+            last_section: None,
+            route_hint: None,
+            title_seen: String::new(),
         });
 
         // Keep the reader and mining context on the detected work, even if a
@@ -734,6 +784,12 @@ async fn update_vn(
     let baseline = state.db.get_text_state(&content_id);
 
     if let Some(session) = snapshot.vn.as_mut() {
+        // Emulated games keep the emulator name in their title: no sections.
+        if vn_app.media_type == "vn" {
+            if let Some(window) = observed.windows.iter().find(|w| w.pid == pid) {
+                session.observe_title(&window.title);
+            }
+        }
         session.is_adult_image = vn_app.is_adult_image;
         session.counting = counting;
         session.paused_by_user = paused_by_user;
@@ -810,12 +866,20 @@ async fn finish_vn(app: &AppHandle, snapshot: &mut TrackerSnapshot, settings: &S
         return;
     }
 
+    let description = match session.last_section.as_deref() {
+        Some(section) => format!("{} · {section}", session.media_title),
+        None => session.media_title.clone(),
+    };
     let mut payload = json!({
         "type": session.media_type,
         "mediaId": session.content_id,
-        "description": session.media_title,
+        "description": description,
         "date": chrono::Utc::now().to_rfc3339(),
     });
+    // Resolved to a `vnRoute` when the log is sent (`sync::deliver`).
+    if let Some(hint) = session.route_hint.as_ref().filter(|_| session.media_type == "vn") {
+        payload["_route"] = crate::vn_routes::hint_to_payload(hint);
+    }
     if minutes > 0 {
         payload["time"] = json!(minutes);
     }

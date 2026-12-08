@@ -1,0 +1,47 @@
+{
+  "title": "Screenshots",
+  "captureIn": "Capture in {{count}} s",
+  "countdown": "Switch to the game… {{count}}",
+  "taken": "Screenshot saved.",
+  "shortcut": "Capture shortcut",
+  "shortcutHint": "Captures the focused window from any program. Empty turns it off.",
+  "work": "Work",
+  "allWorks": "All works",
+  "open": "Edit the screenshot of {{title}} at {{time}}",
+  "delete": "Delete screenshot",
+  "loadFailed": "Could not load the screenshots.",
+  "empty": "No screenshots yet",
+  "emptyHint": "Set a shortcut and press it in the game, or use the capture button.",
+  "editor": {
+    "tools": "Editing tools",
+    "tool": {
+      "crop": "Crop",
+      "blur": "Blur",
+      "text": "Text"
+    },
+    "text": "Text to place",
+    "textPlaceholder": "Type, then click the image",
+    "typeFirst": "Type the text first, then click where it goes.",
+    "color": "Text color",
+    "undo": "Undo",
+    "canvas": "Screenshot to edit",
+    "format": "Format",
+    "limit": "Size limit",
+    "noLimit": "No size limit",
+    "maxSize": "Up to {{size}} MB",
+    "copy": "Copy",
+    "export": "Export",
+    "saved": "Image exported.",
+    "copied": "Image copied.",
+    "tooLarge": "Exported, but it is still larger than {{size}} MB.",
+    "exportFailed": "Could not export the image: {{error}}"
+  },
+  "errors": {
+    "noWindow": "There is no focused window to capture.",
+    "ownWindow": "The companion window was in front. Switch to the game first.",
+    "captureFailed": "This window could not be captured.",
+    "notFound": "This screenshot file is missing.",
+    "exportType": "Export as PNG, JPEG, or WebP.",
+    "shortcut": "The shortcut \"{{shortcut}}\" could not be registered. Another program may use it."
+  }
+}

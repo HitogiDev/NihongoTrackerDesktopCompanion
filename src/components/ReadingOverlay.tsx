@@ -11,6 +11,9 @@ import { readingOverlayTextStyle } from '../lib/readingOverlayStyle';
 import { textHitAtPoint } from '../lib/textHit';
 import type { DictionaryEntry, TextLine } from '../lib/types';
 import { DictionaryPopup } from './DictionaryPopup';
+import { JitenText } from './jiten/JitenText';
+import { tokenAt } from '../lib/jitenTokens';
+import { useJitenParse, useJitenReader, useJitenStore } from '../store/useJitenStore';
 import { NativeHookChoices } from './NativeHookChoices';
 import { Button } from './ui/Button';
 
@@ -27,6 +30,8 @@ export function ReadingOverlay() {
   const line = view?.popup?.line ?? view?.line;
   const [error, setError] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
+  const jiten = useJitenReader();
+  useJitenParse(line ? [line.text] : [], jiten.reader);
   const latest = useRef({ line, view, popupEnabled: settings?.reading_overlay.popup_enabled });
   latest.current = { line, view, popupEnabled: settings?.reading_overlay.popup_enabled };
   const clearHover = useCallback(() => {
@@ -69,7 +74,9 @@ export function ReadingOverlay() {
       schedulePopupLeave();
       return;
     }
-    const { offset, vertical } = hit;
+    const { vertical } = hit;
+    // With the Jiten reader on, the lookup starts at the start of Jiten's word.
+    const offset = (jiten.reader ? tokenAt(useJitenStore.getState().tokens(line.text), hit.offset)?.start : undefined) ?? hit.offset;
     cancelPopupLeave();
     void emit('reading-overlay-text-enter');
     hoverPoint.current = { x: event.clientX, y: event.clientY };
@@ -127,7 +134,7 @@ export function ReadingOverlay() {
       {line ? <p lang="ja" className="selectable whitespace-pre-wrap break-words leading-relaxed transition-opacity duration-200" onMouseMove={hover} onMouseLeave={() => { clearHover(); schedulePopupLeave(); }}
         style={{ ...readingOverlayTextStyle(preferences),
           textAlign: preferences?.center_text ? 'center' : 'left', opacity: textVisible ? 1 : 0 }}>
-        {line.text}
+        {jiten.reader ? <JitenText text={line.text} color={jiten.color} /> : line.text}
       </p> : <p className="text-sm text-base-content/70">{t(status?.selected_hook_code ? 'waiting' : 'chooseHook')}</p>}
       {error && <p role="status" className="mt-2 text-xs text-error">{error}</p>}
     </div>

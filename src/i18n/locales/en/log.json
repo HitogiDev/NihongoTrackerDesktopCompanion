@@ -20,5 +20,13 @@
   },
   "search": "Search media",
   "date": "Date",
-  "dateHint": "Local time."
+  "dateHint": "Local time.",
+  "route": {
+    "label": "Route",
+    "none": "No route",
+    "common": "Common route",
+    "detected": "From the window: {{route}}",
+    "create": "New: {{name}}",
+    "disputed": "{{route}} (disputed)"
+  }
 }

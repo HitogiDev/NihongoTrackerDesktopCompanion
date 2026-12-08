@@ -25,4 +25,9 @@ is_adult_image: boolean | null,
 /**
  * Chinese filter for this work's lines; `None` follows the global setting.
  */
-filter_chinese: boolean | null, };
+filter_chinese: boolean | null, 
+/**
+ * How Play starts the game: `None` for a normal start, `le` for Locale
+ * Emulator or `ntlea` for NTLEA (see `launcher.rs`).
+ */
+launcher: string | null, };

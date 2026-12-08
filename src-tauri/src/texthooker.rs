@@ -218,6 +218,11 @@ pub async fn ingest(app: &AppHandle, text: &str, source: IngestSource<'_>) {
         let _ = app.emit(EVT_TIMER, json!({ "active": true }));
     }
 
+    // Last, so a line refused for another reason does not hide its copies.
+    if settings.texthooker_skip_echoes && crate::line_echoes::is_echo(&content_id, text) {
+        return;
+    }
+
     let line = TextLine {
         id: uuid::Uuid::new_v4().to_string(),
         content_id: content_id.clone(),

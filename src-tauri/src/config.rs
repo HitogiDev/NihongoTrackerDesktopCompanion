@@ -6,6 +6,9 @@ fn d_api_url() -> String {
 fn d_true() -> bool {
     true
 }
+fn d_jiten_url() -> String {
+    "https://api.jiten.moe/api".into()
+}
 fn d_threshold() -> u8 {
     70
 }
@@ -156,6 +159,19 @@ pub struct Settings {
     /// Ask before logging a VN session instead of logging on exit.
     #[serde(default = "d_true")]
     pub vn_confirm_before_log: bool,
+    /// Suggest visual novel engines and emulated games that are not in the
+    /// library (`detect.rs`). Suggestions wait in Pending.
+    #[serde(default = "d_true")]
+    pub vn_auto_detect: bool,
+    /// Also suggest Steam games without a visual novel engine.
+    #[serde(default)]
+    pub auto_detect_steam_games: bool,
+    /// `LEProc.exe` of Locale Emulator, for Play with a Japanese locale.
+    #[serde(default)]
+    pub locale_emulator_path: Option<String>,
+    /// `ntleas.exe` of NTLEA, the other locale tool.
+    #[serde(default)]
+    pub ntlea_path: Option<String>,
     /// Show the floating session window above other applications.
     #[serde(default)]
     pub overlay_enabled: bool,
@@ -255,6 +271,9 @@ pub struct Settings {
     /// Drop Chinese lines from hooks that send a translation along with the
     /// Japanese (AIR and other dual-language releases). Every input source.
     pub texthooker_filter_chinese: bool,
+    /// Drop the copies and parts of a line that arrive soon after it
+    /// (`line_echoes.rs`). Every input source.
+    pub texthooker_skip_echoes: bool,
     pub native_hook_text_filters: crate::text_filters::NativeHookTextFilters,
     #[serde(default = "d_font_size")]
     pub texthooker_font_size: u32,
@@ -359,6 +378,12 @@ pub struct Settings {
     /// behaviour of clearing the presence whenever time is not being counted.
     #[serde(default = "d_true")]
     pub discord_show_idle: bool,
+    /// Global shortcut that captures the focused game window. Empty is off.
+    #[serde(default)]
+    pub screenshot_shortcut: String,
+    /// The presence builder: line templates with variables.
+    #[serde(default)]
+    pub discord_template: crate::presence_template::PresenceTemplate,
     #[serde(default)]
     pub share_activity: bool,
     #[serde(default = "d_theme")]
@@ -367,6 +392,27 @@ pub struct Settings {
     /// "follow the system", resolved by the frontend on first run.
     #[serde(default)]
     pub language: String,
+    /// Master switch for everything Jiten. Off, nothing of it shows or runs.
+    /// The API key is not here: it lives in `kv` and never reaches the UI.
+    #[serde(default)]
+    pub jiten_enabled: bool,
+    /// Mirror delivered logs to the title's Jiten media list.
+    #[serde(default = "d_true")]
+    pub jiten_mirror_logs: bool,
+    /// Parse text with Jiten in the texthooker, overlay and manga reader.
+    #[serde(default = "d_true")]
+    pub jiten_reader: bool,
+    #[serde(default = "d_true")]
+    pub jiten_color_words: bool,
+    /// How words are marked, as JSON (`src/lib/wordStyle.ts`). Empty = the
+    /// default theme. Only the frontend reads it.
+    #[serde(default)]
+    pub jiten_word_style: String,
+    /// Study deck "Add to deck" puts words in (`userStudyDeckId`).
+    #[serde(default)]
+    pub jiten_study_deck_id: Option<i64>,
+    #[serde(default = "d_jiten_url")]
+    pub jiten_api_base_url: String,
 }
 
 impl Default for Settings {
@@ -391,6 +437,10 @@ impl Default for Settings {
             vn_require_focus: true,
             vn_open_texthooker: true,
             vn_confirm_before_log: true,
+            vn_auto_detect: true,
+            auto_detect_steam_games: false,
+            locale_emulator_path: None,
+            ntlea_path: None,
             overlay_enabled: false,
             manga_page_dwell_secs: d_manga_dwell(),
             manga_confirm_before_log: true,
@@ -420,6 +470,7 @@ impl Default for Settings {
             texthooker_clipboard: false,
             texthooker_prevent_duplicates: false,
             texthooker_filter_chinese: false,
+            texthooker_skip_echoes: false,
             native_hook_text_filters: Default::default(),
             texthooker_font_size: d_font_size(),
             texthooker_font_family: d_font_family(),
@@ -463,9 +514,18 @@ impl Default for Settings {
             discord_profile_button: true,
             discord_large_image: d_discord_image(),
             discord_show_idle: true,
+            discord_template: Default::default(),
+            screenshot_shortcut: String::new(),
             share_activity: false,
             theme: d_theme(),
             language: String::new(),
+            jiten_enabled: false,
+            jiten_mirror_logs: true,
+            jiten_reader: true,
+            jiten_color_words: true,
+            jiten_word_style: String::new(),
+            jiten_study_deck_id: None,
+            jiten_api_base_url: d_jiten_url(),
         }
     }
 }

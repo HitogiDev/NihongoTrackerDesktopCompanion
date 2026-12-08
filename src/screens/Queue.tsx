@@ -19,6 +19,7 @@ import { Modal } from '../components/ui/Modal';
 import { Page, SectionTitle } from '../components/ui/Page';
 import { MediaWebLink } from '../components/MediaWebLink';
 import { LogForm } from '../components/LogForm';
+import { DetectedWorks } from '../components/DetectedWorks';
 import { getMediaTypeClasses } from '../constants/mediaColors';
 import { logTypeLabel, relativeDate } from '../lib/format';
 import { mangaUrl } from '../lib/manga';
@@ -106,6 +107,8 @@ export default function Queue() {
         </Button>
       }
     >
+      <DetectedWorks />
+
       <SectionTitle aside={<span className="text-xs text-base-content/50">{items.length}</span>}>
         {t('awaiting')}
       </SectionTitle>

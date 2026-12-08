@@ -3,10 +3,18 @@ mod commands;
 mod connection;
 mod config;
 mod db;
+mod detect;
+mod emulators;
+mod engines;
 mod dictionary;
 mod discord;
 mod fushi;
 mod i18n;
+mod launcher;
+mod library_progress;
+mod line_echoes;
+mod locale_tools;
+mod jiten;
 mod local_stats;
 mod manga;
 mod mining;
@@ -15,16 +23,22 @@ mod native_hook;
 mod native_bridge;
 mod notifications;
 mod parser;
+mod presence_template;
 mod platform;
+mod program_guess;
 mod playback;
 mod players;
 mod state;
+mod screenshots;
+mod steam;
 mod streak;
 mod sync;
 mod texthooker;
 mod text_cache;
 mod text_filters;
+mod title_parser;
 mod updater;
+mod vn_routes;
 mod watcher;
 mod window_chrome;
 mod reading_overlay;
@@ -125,6 +139,7 @@ pub fn run() {
                 main_intent: Default::default(),
                 connection_last: Default::default(),
                 manga: Default::default(),
+                jiten: Default::default(),
             });
             {
                 // WebDAV volumes: cached under the cache dir, offline copies
@@ -185,6 +200,7 @@ pub fn run() {
             }
             build_tray(app.handle(), &settings.language)?;
             reading_overlay::apply_shortcuts(app.handle(), &settings);
+            screenshots::apply_shortcut(app.handle(), &settings.screenshot_shortcut);
             reading_overlay::spawn(app.handle().clone());
 
             texthooker::spawn(app.handle().clone(), hooker_rx);
@@ -192,6 +208,7 @@ pub fn run() {
             watcher::spawn(app.handle().clone());
             sync::compact_anime_pending(app.handle());
             sync::spawn_flusher(app.handle().clone());
+            jiten::mirror::spawn(app.handle().clone());
             connection::spawn(app.handle().clone());
             sync::spawn_presence_sync(app.handle().clone());
             sync::spawn_manga_suggester(app.handle().clone());
@@ -314,6 +331,7 @@ pub fn run() {
             commands::connection_status,
             commands::get_tracker_state,
             commands::list_processes,
+            commands::inspect_program,
             commands::mpv_setup_plan,
             commands::mpv_setup_apply,
             commands::log_current_anime,
@@ -349,6 +367,21 @@ pub fn run() {
             commands::delete_title_mapping,
             commands::list_vn_apps,
             commands::upsert_vn_app,
+            commands::launch_work,
+            commands::vn_route_choices,
+            commands::discord_template_preview,
+            commands::take_screenshot,
+            commands::detect_locale_tools,
+            commands::library_progress,
+            commands::install_locale_emulator,
+            commands::list_screenshots,
+            commands::screenshot_image,
+            commands::delete_screenshot,
+            commands::export_image,
+            commands::list_detected_works,
+            commands::link_detected_work,
+            commands::ignore_detected_work,
+            commands::clear_ignored_detected_works,
             commands::delete_vn_app,
             commands::select_native_hook,
             commands::launch_program,
@@ -392,11 +425,20 @@ pub fn run() {
             commands::dictionary_import,
             commands::dictionary_remove,
             commands::dictionary_lookup,
+            commands::jiten_status,
+            commands::jiten_set_key,
+            commands::jiten_clear_key,
+            commands::jiten_parse,
+            commands::jiten_word_action,
+            commands::jiten_study_decks,
+            commands::jiten_retry_mirror,
             commands::platform_supported,
             commands::platform_capabilities,
             commands::pending_update,
             commands::check_for_update,
             commands::install_update,
+            commands::whats_new,
+            commands::dismiss_whats_new,
             commands::request_window_titles_permission,
             commands::parse_release_name,
             commands::manga_sources,

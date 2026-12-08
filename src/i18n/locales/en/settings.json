@@ -91,7 +91,33 @@
     "openTexthooker": "Open the texthooker automatically",
     "confirm": "Confirm before logging the session",
     "afk": "Idle pause (seconds)",
-    "afkHint": "0 = never"
+    "afkHint": "0 = never",
+    "autoDetect": "Suggest novels and emulated games that are not in the library",
+    "autoDetectHint": "Recognized by their engine. Suggestions wait in Pending after a minute in the foreground.",
+    "autoDetectSteam": "Also suggest Steam games without a novel engine",
+    "clearIgnored": "Suggest ignored programs again",
+    "clearedIgnored": "{{count}} program will be suggested again",
+    "clearedIgnored_other": "{{count}} programs will be suggested again",
+    "launchers": "Locale tools for Play",
+    "localeEmulator": "Locale Emulator (LEProc.exe)",
+    "ntlea": "NTLEA (ntleas.exe)",
+    "browse": "Browse",
+    "clear": "Clear",
+    "tools": {
+      "search": "Search this computer",
+      "found_one": "Found {{count}} locale tool",
+      "found_other": "Found {{count}} locale tools",
+      "notFound": "No locale tool was found",
+      "download": "Download Locale Emulator",
+      "downloadHint": "Official release 2.5.0.1 (150 KB, LGPL-3.0), checked before it is saved. Some antivirus programs flag it because it changes how the game starts.",
+      "installed": "Locale Emulator is ready",
+      "getNtlea": "Get NTLEA",
+      "errors": {
+        "offline": "Could not download Locale Emulator. Check the connection and try again.",
+        "checksum": "The downloaded file is not the official release, so it was not saved.",
+        "disk": "Could not save Locale Emulator in the app folder."
+      }
+    }
   },
   "app": {
     "overlay": "Floating session panel",
@@ -149,7 +175,9 @@
     "characters": "Japanese characters remaining: {{count}}",
     "save": "Save filters",
     "saved": "Filters saved",
-    "failed": "Could not apply filters: {{message}}"
+    "failed": "Could not apply filters: {{message}}",
+    "echoes": "Skip repeated and merged lines",
+    "echoesHint": "Keeps the first copy when a line, the line with the speaker name, or a part of it arrives within 3 seconds. A line that grows letter by letter keeps only its first part."
   },
   "platform": {
     "title": "Platform support",
@@ -212,6 +240,7 @@
     "readingOverlay": "Reading overlay",
     "dictionaries": "Dictionaries",
     "anki": "Anki",
+    "jiten": "Jiten",
     "discord": "Discord",
     "app": "Appearance and app",
     "backup": "Backups and updates",
@@ -326,5 +355,9 @@
     "downloading": "Downloading your logs…",
     "update": "Update now",
     "failed": "The copy could not be updated: {{message}}"
+  },
+  "update": {
+    "whatsNew": "What's new in {{version}}",
+    "gotIt": "Got it"
   }
 }

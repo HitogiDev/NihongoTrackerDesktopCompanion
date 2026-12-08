@@ -7,7 +7,10 @@ import { Button } from './ui/Button';
 import type { DictionaryEntry } from '../lib/types';
 import type { DictionaryFrequency } from '../lib/bindings/DictionaryFrequency';
 import type { DictionaryPitch } from '../lib/bindings/DictionaryPitch';
-import { pitchShape } from '../lib/pitch';
+import { PitchAccent } from './PitchAccent';
+import { JitenCard } from './jiten/JitenCard';
+import { tokenAt } from '../lib/jitenTokens';
+import { useJitenParse, useJitenReader, useJitenStore } from '../store/useJitenStore';
 import { ipc } from '../lib/ipc';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Grip } from 'lucide-react';
@@ -74,30 +77,6 @@ function isPlainText(entry: DictionaryEntry): boolean {
 function quietTags(entry: DictionaryEntry): string[] {
   if (!isPlainText(entry)) return [];
   return [...new Set(entry.tags.split(/\s+/).filter((tag) => tag && !NOISE_TAG.test(tag)))];
-}
-
-// The reading with a line over its high morae and a hook where the pitch falls.
-function PitchAccent({ reading, pitch }: { reading: string; pitch: DictionaryPitch }) {
-  const shape = pitchShape(reading, pitch.position, pitch.pattern);
-  return (
-    <span className="inline-flex items-baseline gap-1.5" title={pitch.dictionary}>
-      <span className="inline-flex text-base leading-6" lang="ja">
-        {shape.morae.map((mora, index) => (
-          <span
-            key={index}
-            className={[
-              'border-primary px-px',
-              shape.high[index] ? 'border-t-2' : 'border-t-2 border-t-transparent',
-              shape.dropAfter === index ? 'border-r-2' : '',
-            ].join(' ')}
-          >
-            {mora}
-          </span>
-        ))}
-      </span>
-      <span className="rounded-full bg-base-content/10 px-1.5 text-xs font-semibold tabular-nums text-primary">{pitch.position}</span>
-    </span>
-  );
 }
 
 function FrequencyChip({ frequency }: { frequency: DictionaryFrequency }) {
@@ -175,6 +154,15 @@ export function DictionaryPopup({
   const onCloseRef = useRef(onClose);
   const leaveCloseTimerRef = useRef<number | null>(null);
   const current = history[history.length - 1] ?? initial;
+  // Jiten's card for the word under the pointer: only for the line the popup
+  // opened on, not for lookups followed from a definition.
+  const { reader: jitenReader } = useJitenReader();
+  useJitenParse([initial.query], jitenReader);
+  useJitenStore((s) => s.version);
+  const jitenToken = jitenReader && history.length === 1
+    ? tokenAt(useJitenStore.getState().tokens(current.query), current.offset ?? 0)
+    : undefined;
+  const jitenWord = jitenToken ? useJitenStore.getState().word(jitenToken.word_id, jitenToken.reading_index) : undefined;
   const groups = useMemo(() => groupByTerm(entries ?? []), [entries]);
   const dictionaryOrder = useMemo(() => {
     const order = new Map<string, number>();
@@ -395,7 +383,12 @@ export function DictionaryPopup({
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 selectable">
         {miningError ? <p role="status" className="mb-2 text-xs text-info">{miningError}</p> : null}
         {loading ? <p className="py-2 text-sm text-base-content/65">{t('loading')}</p> : null}
-        {!loading && entries?.length === 0 ? (
+        {jitenToken && jitenWord ? (
+          <div className={groups.length > 0 ? 'mb-4 border-b border-base-content/10 pb-4' : ''}>
+            <JitenCard word={jitenWord} token={jitenToken} sentence={current.query} miningContext={miningContext} />
+          </div>
+        ) : null}
+        {!loading && entries?.length === 0 && !jitenWord ? (
           <p className="py-2 text-sm text-base-content/65">{t('noResults', { term: current.query })}</p>
         ) : null}
 

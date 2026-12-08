@@ -17,4 +17,9 @@ counting: boolean, paused_by_user: boolean, started_at: string,
 /**
  * Characters seen by the texthooker since the session started.
  */
-session_chars: number, session_lines: number, };
+session_chars: number, session_lines: number, 
+/**
+ * The section in the window title now ("Yoshino Route", "Chapter 3"),
+ * from `title_parser`. Discord shows it in a full presence.
+ */
+section: string | null, };

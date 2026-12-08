@@ -45,6 +45,8 @@ export function useAccountDay(local?: UserStats['local']) {
   return {
     // Monday, the web's default.
     weekStartsOn: settings?.weekStartsOn ?? local?.weekStartsOn ?? 1,
+    dayStartHour: settings?.dayStartHour ?? local?.dayStartHour ?? 0,
+    timezone: (answerTimezone?: string) => settings?.timezone || answerTimezone || 'UTC',
     today: (answerTimezone?: string) => todayKey(
       new Date(),
       settings?.timezone || answerTimezone,

@@ -24,6 +24,36 @@ pub const EVT_AVAILABLE: &str = "updater://available";
 pub const EVT_PROGRESS: &str = "updater://progress";
 
 const KV_NOTIFIED: &str = "updater:notified_version";
+/// The version and notes of the update being installed, for "What's new".
+const KV_INSTALLED: &str = "updater:installed";
+/// The version whose "What's new" the user closed.
+const KV_SEEN: &str = "updater:whats_new_seen";
+
+/// The release notes of the version now running, shown once after an update.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct WhatsNew {
+    pub version: String,
+    pub notes: String,
+}
+
+/// The notes to show: stored by `install` for the version that runs now, and
+/// not closed yet. Pure, so the rule has a test.
+pub fn whats_new_for(installed: Option<&str>, seen: Option<&str>, running: &str) -> Option<WhatsNew> {
+    let notes: WhatsNew = serde_json::from_str(installed?).ok()?;
+    (notes.version == running && seen != Some(running) && !notes.notes.trim().is_empty()).then_some(notes)
+}
+
+pub fn whats_new(app: &AppHandle) -> Option<WhatsNew> {
+    let db = &app.state::<AppState>().db;
+    let running = app.package_info().version.to_string();
+    whats_new_for(db.get_kv(KV_INSTALLED).as_deref(), db.get_kv(KV_SEEN).as_deref(), &running)
+}
+
+pub fn dismiss_whats_new(app: &AppHandle) {
+    let running = app.package_info().version.to_string();
+    let _ = app.state::<AppState>().db.set_kv(KV_SEEN, &running);
+}
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -87,6 +117,12 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
     if !can_self_install() {
         return Err("errors.updateManual".into());
     }
+    if let Some(notes) = update.body.clone().filter(|notes| !notes.trim().is_empty()) {
+        let record = WhatsNew { version: update.version.clone(), notes };
+        if let Ok(text) = serde_json::to_string(&record) {
+            let _ = app.state::<AppState>().db.set_kv(KV_INSTALLED, &text);
+        }
+    }
     let mut downloaded: u64 = 0;
     let progress = app.clone();
     let finished = app.clone();
@@ -135,5 +171,19 @@ fn announce(app: &AppHandle, settings: &crate::config::Settings, found: &UpdateI
     if settings.notifications {
         let lang = settings.language.as_str();
         crate::notifications::show(app, crate::i18n::update_title(lang), &crate::i18n::update_body(lang, &found.version));
+    }
+}
+
+#[cfg(test)]
+mod whats_new_tests {
+    use super::whats_new_for;
+
+    #[test]
+    fn the_notes_show_once_for_the_installed_version() {
+        let stored = r#"{"version":"0.4.0","notes":"- Screenshots"}"#;
+        assert_eq!(whats_new_for(Some(stored), None, "0.4.0").map(|n| n.notes), Some("- Screenshots".into()));
+        assert_eq!(whats_new_for(Some(stored), Some("0.4.0"), "0.4.0"), None);
+        assert_eq!(whats_new_for(Some(stored), None, "0.3.3"), None, "the install did not finish");
+        assert_eq!(whats_new_for(None, None, "0.4.0"), None);
     }
 }

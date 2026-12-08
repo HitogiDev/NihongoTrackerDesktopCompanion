@@ -79,6 +79,10 @@ pub struct VnApp {
     /// Chinese filter for this work's lines; `None` follows the global setting.
     #[serde(default)]
     pub filter_chinese: Option<bool>,
+    /// How Play starts the game: `None` for a normal start, `le` for Locale
+    /// Emulator or `ntlea` for NTLEA (see `launcher.rs`).
+    #[serde(default)]
+    pub launcher: Option<String>,
 }
 
 /// One entry of the Discord presence blacklist: a media contentId or an
@@ -92,6 +96,13 @@ pub struct BlacklistEntry {
     pub kind: String,
     /// What to call it in the settings list.
     pub label: String,
+    /// `block` publishes nothing, `generic` publishes the generic presence.
+    #[serde(default = "d_block")]
+    pub mode: String,
+}
+
+fn d_block() -> String {
+    "block".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -357,6 +368,69 @@ CREATE TABLE IF NOT EXISTS manga_page_read (
     read_at TEXT NOT NULL,
     PRIMARY KEY (volume_id, page)
 );
+-- Logs NihongoTracker accepted, waiting to be mirrored to Jiten (see `jiten::mirror`).
+-- `id` is the outbox id. `target_chars` is written before the PUT, so a retry
+-- after a lost response can tell the count was already raised.
+CREATE TABLE IF NOT EXISTS jiten_outbox (
+    id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',
+    target_chars INTEGER
+);
+-- `<type>:<mediaId>` → Jiten deck; `deck_id NULL` = looked up, none found.
+CREATE TABLE IF NOT EXISTS jiten_decks (
+    media_key TEXT PRIMARY KEY,
+    deck_id INTEGER,
+    resolved_at TEXT NOT NULL
+);
+-- Windows without a library entry that look like a visual novel or an
+-- emulated game (`detect.rs`). They wait in Pending until the user links
+-- them (the row is deleted) or ignores them (`ignored = 1`, kept so the
+-- program is not suggested again). `key` is the executable, or
+-- `<exe>#<game id>` for an emulated game.
+CREATE TABLE IF NOT EXISTS detected_works (
+    key TEXT PRIMARY KEY,
+    exe_path TEXT,
+    window_title TEXT NOT NULL,
+    query TEXT NOT NULL,
+    source TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    seconds INTEGER NOT NULL DEFAULT 0,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    media_id TEXT,
+    media_title TEXT,
+    image TEXT,
+    is_adult INTEGER NOT NULL DEFAULT 0,
+    is_adult_image INTEGER,
+    searched INTEGER NOT NULL DEFAULT 0,
+    ignored INTEGER NOT NULL DEFAULT 0
+);
+-- Captures of game windows (`screenshots.rs`). The files live under the app
+-- data folder; deleting a row deletes them.
+CREATE TABLE IF NOT EXISTS screenshots (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    thumb_path TEXT NOT NULL,
+    content_id TEXT,
+    title TEXT NOT NULL,
+    media_type TEXT,
+    taken_at TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS screenshots_taken_at ON screenshots (taken_at DESC);
+-- `reader/parse` answers per line of text (SHA-256 of it).
+CREATE TABLE IF NOT EXISTS jiten_parse_cache (
+    hash TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    tokens TEXT NOT NULL,
+    words TEXT NOT NULL,
+    used_at INTEGER NOT NULL
+);
 "#;
 
 /// Columns added after the first release. SQLite has no `ADD COLUMN IF NOT
@@ -381,6 +455,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE manga_volumes ADD COLUMN size INTEGER",
     // Series from extensions (see `manga::suwayomi`): adult by their source.
     "ALTER TABLE manga_series ADD COLUMN source_adult INTEGER NOT NULL DEFAULT 0",
+    // Locale Emulator or NTLEA for Play (see `launcher.rs`).
+    "ALTER TABLE vn_apps ADD COLUMN launcher TEXT",
+    "ALTER TABLE discord_blacklist ADD COLUMN mode TEXT NOT NULL DEFAULT 'block'",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -611,8 +688,8 @@ impl Db {
     pub fn upsert_vn_app(&self, app: &VnApp) -> Result<()> {
         self.writing_vn_apps(|c| {
             c.execute(
-                "INSERT INTO vn_apps (exe, media_id, media_type, media_title, image, reader_mode, enabled, is_adult, launch_path, hooker_path, native_hook_enabled, native_hook_code, is_adult_image, filter_chinese)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                "INSERT INTO vn_apps (exe, media_id, media_type, media_title, image, reader_mode, enabled, is_adult, launch_path, hooker_path, native_hook_enabled, native_hook_code, is_adult_image, filter_chinese, launcher)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT(exe) DO UPDATE SET
                     media_id = excluded.media_id,
                     media_type = excluded.media_type,
@@ -626,7 +703,8 @@ impl Db {
                     hooker_path = excluded.hooker_path,
                     native_hook_enabled = excluded.native_hook_enabled,
                     native_hook_code = COALESCE(excluded.native_hook_code, vn_apps.native_hook_code),
-                    filter_chinese = excluded.filter_chinese",
+                    filter_chinese = excluded.filter_chinese,
+                    launcher = excluded.launcher",
                 params![
                     app.exe.to_lowercase(),
                     app.media_id,
@@ -641,7 +719,8 @@ impl Db {
                     app.native_hook_enabled as i64,
                     app.native_hook_code,
                     app.is_adult_image.map(i64::from),
-                    app.filter_chinese.map(i64::from)
+                    app.filter_chinese.map(i64::from),
+                    app.launcher.as_deref().filter(|value| !value.is_empty())
                 ],
             )
             .map(|_| ())
@@ -683,13 +762,14 @@ impl Db {
     pub fn discord_blacklist(&self) -> Result<Vec<BlacklistEntry>> {
         self.with(|c| {
             let mut stmt = c.prepare(
-                "SELECT key, kind, label FROM discord_blacklist ORDER BY label COLLATE NOCASE",
+                "SELECT key, kind, label, mode FROM discord_blacklist ORDER BY label COLLATE NOCASE",
             )?;
             let rows = stmt.query_map([], |r| {
                 Ok(BlacklistEntry {
                     key: r.get(0)?,
                     kind: r.get(1)?,
                     label: r.get(2)?,
+                    mode: r.get(3)?,
                 })
             })?;
             rows.collect()
@@ -699,9 +779,14 @@ impl Db {
     pub fn add_discord_blacklist(&self, entry: &BlacklistEntry) -> Result<()> {
         self.with(|c| {
             c.execute(
-                "INSERT INTO discord_blacklist (key, kind, label) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, label = excluded.label",
-                params![entry.key.trim().to_lowercase(), entry.kind, entry.label],
+                "INSERT INTO discord_blacklist (key, kind, label, mode) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, label = excluded.label, mode = excluded.mode",
+                params![
+                    entry.key.trim().to_lowercase(),
+                    entry.kind,
+                    entry.label,
+                    if entry.mode == "generic" { "generic" } else { "block" }
+                ],
             )
             .map(|_| ())
         })
@@ -787,6 +872,14 @@ impl Db {
         })
     }
 
+    /// The stored payload of an outbox row.
+    pub fn outbox_payload(&self, id: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            c.query_row("SELECT payload FROM outbox WHERE id = ?1", params![id], |row| row.get(0))
+                .optional()
+        })
+    }
+
     /// Replace a log that hasn't left yet and queue it again. `false` when it
     /// was already sent (or isn't a log), so the edit would be lost.
     pub fn update_outbox_log(&self, id: &str, payload: &str) -> Result<bool> {
@@ -845,6 +938,165 @@ impl Db {
             c.execute("DELETE FROM watch_history WHERE logged_at < ?1", params![cutoff])?;
             Ok(())
         })
+    }
+
+    // ── detected works (`detect.rs`) ─────────────────────────────────
+
+    /// Adds `seconds` to a candidate, creating it when new. A row that the
+    /// user ignored stays ignored. Returns true for a new candidate.
+    pub fn record_detected_work(&self, sighting: &crate::detect::Sighting, exe_path: Option<&str>, title: &str, seconds: i64) -> Result<bool> {
+        self.with(|c| {
+            let now = now_iso();
+            let existed = c
+                .query_row("SELECT 1 FROM detected_works WHERE key = ?1", params![sighting.key], |r| r.get::<_, i64>(0))
+                .optional()?
+                .is_some();
+            c.execute(
+                "INSERT INTO detected_works (key, exe_path, window_title, query, source, media_type, seconds, first_seen, last_seen)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+                 ON CONFLICT(key) DO UPDATE SET
+                    exe_path = COALESCE(excluded.exe_path, detected_works.exe_path),
+                    window_title = excluded.window_title,
+                    seconds = detected_works.seconds + excluded.seconds,
+                    last_seen = excluded.last_seen",
+                params![sighting.key, exe_path, title, sighting.query, sighting.source, sighting.media_type, seconds.max(0), now],
+            )?;
+            Ok(!existed)
+        })
+    }
+
+    /// Stores the best search hit of a candidate. `None` means "searched,
+    /// nothing found".
+    pub fn save_detected_match(&self, key: &str, hit: Option<&crate::api::MediaHit>) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE detected_works SET searched = 1, media_id = ?2, media_title = ?3, image = ?4, is_adult = ?5, is_adult_image = ?6 WHERE key = ?1",
+                params![
+                    key,
+                    hit.map(|h| h.content_id.clone()),
+                    hit.map(|h| h.title.preferred()),
+                    hit.and_then(|h| h.content_image.clone().or_else(|| h.cover_image.clone())),
+                    hit.is_some_and(|h| h.is_adult) as i64,
+                    hit.and_then(|h| h.is_adult_image).map(i64::from)
+                ],
+            )
+            .map(|_| ())
+        })
+    }
+
+    pub fn detected_work_searched(&self, key: &str) -> bool {
+        self.with(|c| c.query_row("SELECT searched FROM detected_works WHERE key = ?1", params![key], |r| r.get::<_, i64>(0)).optional())
+            .ok()
+            .flatten()
+            .is_some_and(|searched| searched != 0)
+    }
+
+    /// The candidates waiting in Pending, newest first.
+    pub fn list_detected_works(&self) -> Result<Vec<crate::detect::DetectedWork>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(&format!("SELECT {DETECTED_WORK_COLUMNS} FROM detected_works WHERE ignored = 0 ORDER BY last_seen DESC"))?;
+            let rows = stmt.query_map([], map_detected_work)?;
+            rows.collect()
+        })
+    }
+
+    pub fn get_detected_work(&self, key: &str) -> Result<Option<crate::detect::DetectedWork>> {
+        self.with(|c| {
+            c.query_row(&format!("SELECT {DETECTED_WORK_COLUMNS} FROM detected_works WHERE key = ?1"), params![key], map_detected_work)
+                .optional()
+        })
+    }
+
+    pub fn delete_detected_work(&self, key: &str) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM detected_works WHERE key = ?1", params![key]).map(|_| ()))
+    }
+
+    pub fn ignore_detected_work(&self, key: &str) -> Result<()> {
+        self.with(|c| c.execute("UPDATE detected_works SET ignored = 1 WHERE key = ?1", params![key]).map(|_| ()))
+    }
+
+    /// The keys that the user ignored.
+    pub fn ignored_detected_works(&self) -> Result<std::collections::HashSet<String>> {
+        self.with(|c| {
+            let mut stmt = c.prepare("SELECT key FROM detected_works WHERE ignored = 1")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect()
+        })
+    }
+
+    /// Forgets every ignored program, so they can be suggested again.
+    pub fn clear_ignored_detected_works(&self) -> Result<usize> {
+        self.with(|c| c.execute("DELETE FROM detected_works WHERE ignored = 1", []))
+    }
+
+    /// The candidates waiting in Pending, for the sidebar badge.
+    pub fn detected_work_count(&self) -> i64 {
+        self.with(|c| c.query_row("SELECT COUNT(*) FROM detected_works WHERE ignored = 0", [], |r| r.get(0))).unwrap_or(0)
+    }
+
+    // ── screenshots ────────────────────────────────────────────────────
+
+    pub fn insert_screenshot(&self, shot: &crate::screenshots::Screenshot) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO screenshots (id, path, thumb_path, content_id, title, media_type, taken_at, width, height)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    shot.id,
+                    shot.path,
+                    shot.thumb_path,
+                    shot.content_id,
+                    shot.title,
+                    shot.media_type,
+                    shot.taken_at,
+                    shot.width,
+                    shot.height
+                ],
+            )
+            .map(|_| ())
+        })
+    }
+
+    fn map_screenshot(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::screenshots::Screenshot> {
+        Ok(crate::screenshots::Screenshot {
+            id: r.get(0)?,
+            path: r.get(1)?,
+            thumb_path: r.get(2)?,
+            content_id: r.get(3)?,
+            title: r.get(4)?,
+            media_type: r.get(5)?,
+            taken_at: r.get(6)?,
+            width: r.get(7)?,
+            height: r.get(8)?,
+        })
+    }
+
+    /// The newest captures first.
+    pub fn list_screenshots(&self, limit: i64) -> Result<Vec<crate::screenshots::Screenshot>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, path, thumb_path, content_id, title, media_type, taken_at, width, height
+                 FROM screenshots ORDER BY taken_at DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit], Self::map_screenshot)?;
+            rows.collect()
+        })
+    }
+
+    pub fn get_screenshot(&self, id: &str) -> Result<Option<crate::screenshots::Screenshot>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT id, path, thumb_path, content_id, title, media_type, taken_at, width, height
+                 FROM screenshots WHERE id = ?1",
+                params![id],
+                Self::map_screenshot,
+            )
+            .optional()
+        })
+    }
+
+    pub fn delete_screenshot(&self, id: &str) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM screenshots WHERE id = ?1", params![id]).map(|_| ()))
     }
 
     // ── pending confirmations ──────────────────────────────────────────
@@ -1253,7 +1505,7 @@ impl Db {
 
 fn query_vn_apps(c: &Connection) -> Result<Vec<VnApp>> {
     let mut stmt = c.prepare(
-        "SELECT exe, media_id, media_type, media_title, image, reader_mode, enabled, is_adult, launch_path, hooker_path, native_hook_enabled, native_hook_code, is_adult_image, filter_chinese
+        "SELECT exe, media_id, media_type, media_title, image, reader_mode, enabled, is_adult, launch_path, hooker_path, native_hook_enabled, native_hook_code, is_adult_image, filter_chinese, launcher
          FROM vn_apps ORDER BY media_title COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -1276,10 +1528,33 @@ fn query_vn_apps(c: &Connection) -> Result<Vec<VnApp>> {
             native_hook_enabled: r.get::<_, i64>(10)? != 0,
             native_hook_code: r.get(11)?,
             filter_chinese: r.get::<_, Option<i64>>(13)?.map(|value| value != 0),
+            launcher: r.get(14)?,
         })
     })?;
     rows.collect()
 }
+
+fn map_detected_work(r: &rusqlite::Row<'_>) -> Result<crate::detect::DetectedWork> {
+    Ok(crate::detect::DetectedWork {
+        key: r.get(0)?,
+        exe_path: r.get(1)?,
+        window_title: r.get(2)?,
+        query: r.get(3)?,
+        source: r.get(4)?,
+        media_type: r.get(5)?,
+        seconds: r.get(6)?,
+        first_seen: r.get(7)?,
+        last_seen: r.get(8)?,
+        media_id: r.get(9)?,
+        media_title: r.get(10)?,
+        image: r.get(11)?,
+        is_adult: r.get::<_, i64>(12)? != 0,
+        is_adult_image: r.get::<_, Option<i64>>(13)?.map(|value| value != 0),
+        searched: r.get::<_, i64>(14)? != 0,
+    })
+}
+
+const DETECTED_WORK_COLUMNS: &str = "key, exe_path, window_title, query, source, media_type, seconds, first_seen, last_seen, media_id, media_title, image, is_adult, is_adult_image, searched";
 
 fn map_outbox(r: &rusqlite::Row<'_>) -> Result<OutboxItem> {
     Ok(OutboxItem {
@@ -1416,6 +1691,64 @@ mod mining_tests {
     }
 
     #[test]
+    fn detected_works_add_up_time_and_stay_ignored() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let sighting = crate::detect::Sighting {
+            key: "senrenbanka.exe".into(),
+            query: "千恋＊万花".into(),
+            source: "KiriKiri".into(),
+            media_type: "vn",
+        };
+        assert!(db.record_detected_work(&sighting, Some("C:/Games/SenrenBanka.exe"), "千恋＊万花", 60).unwrap());
+        assert!(!db.record_detected_work(&sighting, None, "千恋＊万花 - 共通ルート", 30).unwrap());
+        let work = db.get_detected_work("senrenbanka.exe").unwrap().unwrap();
+        assert_eq!(work.seconds, 90);
+        assert_eq!(work.exe_path.as_deref(), Some("C:/Games/SenrenBanka.exe"));
+        assert_eq!(work.window_title, "千恋＊万花 - 共通ルート");
+        assert!(!db.detected_work_searched("senrenbanka.exe"));
+
+        db.save_detected_match("senrenbanka.exe", None).unwrap();
+        assert!(db.detected_work_searched("senrenbanka.exe"));
+        assert_eq!(db.detected_work_count(), 1);
+
+        db.ignore_detected_work("senrenbanka.exe").unwrap();
+        assert!(db.list_detected_works().unwrap().is_empty());
+        assert!(db.ignored_detected_works().unwrap().contains("senrenbanka.exe"));
+        // More time on an ignored program does not bring it back.
+        db.record_detected_work(&sighting, None, "千恋＊万花", 30).unwrap();
+        assert!(db.list_detected_works().unwrap().is_empty());
+        assert_eq!(db.clear_ignored_detected_works().unwrap(), 1);
+        assert!(db.ignored_detected_works().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_launcher_choice_round_trips() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let mut app = VnApp {
+            exe: "air.exe".into(),
+            media_id: "v36".into(),
+            media_type: "vn".into(),
+            media_title: "AIR".into(),
+            image: None,
+            launch_path: None,
+            hooker_path: None,
+            native_hook_enabled: false,
+            native_hook_code: None,
+            reader_mode: ReaderMode::Integrated,
+            enabled: true,
+            is_adult: false,
+            is_adult_image: None,
+            filter_chinese: None,
+            launcher: Some("le".into()),
+        };
+        db.upsert_vn_app(&app).unwrap();
+        assert_eq!(db.list_vn_apps().unwrap()[0].launcher.as_deref(), Some("le"));
+        app.launcher = Some(String::new());
+        db.upsert_vn_app(&app).unwrap();
+        assert_eq!(db.list_vn_apps().unwrap()[0].launcher, None, "an empty choice is a normal start");
+    }
+
+    #[test]
     fn chinese_filter_is_per_work_and_falls_back_to_global() {
         let db = Db::open(Path::new(":memory:")).unwrap();
         let mut app = VnApp {
@@ -1433,6 +1766,7 @@ mod mining_tests {
             is_adult: false,
             is_adult_image: None,
             filter_chinese: None,
+            launcher: None,
         };
         db.upsert_vn_app(&app).unwrap();
         assert_eq!(db.chinese_filter_for("v36"), None, "unset follows the global toggle");
@@ -1605,6 +1939,7 @@ mod mining_tests {
             is_adult: false,
             is_adult_image: None,
             filter_chinese: None,
+            launcher: None,
         };
 
         db.upsert_vn_app(&app).unwrap();

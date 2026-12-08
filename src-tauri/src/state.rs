@@ -131,9 +131,57 @@ pub struct VnSession {
     /// Characters seen by the texthooker since the session started.
     pub session_chars: i64,
     pub session_lines: i64,
+    /// The section in the window title now ("Yoshino Route", "Chapter 3"),
+    /// from `title_parser`. Discord shows it in a full presence.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// The last section of the session, for the log description.
+    #[serde(skip)]
+    pub last_section: Option<String>,
+    /// The last route section of the session, for the `vnRoute` of its log.
+    #[serde(skip)]
+    pub route_hint: Option<crate::title_parser::RouteHint>,
+    /// The window title that `section` was read from.
+    #[serde(skip)]
+    pub title_seen: String,
+}
+
+#[cfg(test)]
+mod vn_session_tests {
+    use crate::title_parser::RouteHint;
+
+    #[test]
+    fn the_route_hint_survives_a_title_without_it() {
+        let mut session = crate::discord::tests::vn(false);
+        session.media_title = "Senren * Banka".into();
+        session.observe_title("Senren * Banka - Chapter 4: Yoshino Route");
+        assert_eq!(session.section.as_deref(), Some("Yoshino Route"));
+        assert_eq!(session.route_hint, Some(RouteHint::Named("Yoshino".into())));
+        session.observe_title("Senren * Banka");
+        assert_eq!(session.section, None);
+        assert_eq!(session.last_section.as_deref(), Some("Yoshino Route"));
+        assert_eq!(session.route_hint, Some(RouteHint::Named("Yoshino".into())));
+    }
 }
 
 impl VnSession {
+    /// Reads the section from a new window title. The route and the last
+    /// section stay when the title loses them.
+    pub fn observe_title(&mut self, title: &str) {
+        if title == self.title_seen {
+            return;
+        }
+        self.title_seen = title.to_string();
+        let info = crate::title_parser::parse(title, &[self.media_title.as_str()]);
+        self.section = (!info.label.is_empty()).then(|| info.label.clone());
+        if let Some(section) = self.section.clone() {
+            self.last_section = Some(section);
+        }
+        if let Some(hint) = info.route_hint() {
+            self.route_hint = Some(hint);
+        }
+    }
+
     pub fn credit_elapsed(&mut self, delta: Duration) {
         credit_elapsed(&mut self.elapsed_secs, &mut self.elapsed_carry_ms, delta);
     }
@@ -346,6 +394,8 @@ pub struct AppState {
     pub manga: crate::manga::Runtime,
     /// The offline stats copy and the loop that keeps it.
     pub local_stats: crate::local_stats::Runtime,
+    /// The optional Jiten integration (see `jiten`).
+    pub jiten: crate::jiten::Runtime,
 }
 
 impl AppState {

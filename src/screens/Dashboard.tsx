@@ -49,6 +49,7 @@ import { MpvSetupPrompt, needsMpvSetup } from '../components/MpvSetup';
 import { useQuickLogStore } from '../store/useQuickLogStore';
 import { toast } from '../store/useToastStore';
 import { ActivityOverview } from '../components/stats/ActivityOverview';
+import { WeeklyRecap } from '../components/stats/WeeklyRecap';
 import { USER_STATS_KEY } from '../hooks/useUserStats';
 import { SocialActivityFeed } from '../components/SocialActivityFeed';
 import { FriendsImmersing } from '../components/FriendsImmersing';
@@ -201,6 +202,7 @@ export default function Dashboard() {
       <ActiveSessions />
       <TodaySection />
       <ActivityOverview />
+      <WeeklyRecap />
       <RecentLogs />
       {stats ? <ProgressSection stats={stats} /> : null}
       <CommunitySection />

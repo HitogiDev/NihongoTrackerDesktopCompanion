@@ -66,6 +66,13 @@ export function NativeHookTextFilters() {
           setError(t('filters.failed', { message: String(cause) }));
         });
       }} />
+    <Toggle label={t('filters.echoes')} description={t('filters.echoesHint')}
+      checked={settings.texthooker_skip_echoes ?? false} disabled={busy}
+      onChange={(value) => {
+        void updateSettings({ texthooker_skip_echoes: value }).catch((cause) => {
+          setError(t('filters.failed', { message: String(cause) }));
+        });
+      }} />
     <Toggle label={t('filters.chinese')} description={t('filters.chineseHint')}
       checked={settings.texthooker_filter_chinese ?? false} disabled={busy}
       onChange={(value) => {

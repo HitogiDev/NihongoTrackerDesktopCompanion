@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import type { LookupRequest } from '@nihongotracker/yomitan-content';
 import { ipc } from '../lib/ipc';
 import { textHitAtPoint } from '../lib/textHit';
+import { tokenAt } from '../lib/jitenTokens';
+import { useJitenStore } from '../store/useJitenStore';
 import type { DictionaryEntry, TextLine } from '../lib/types';
 
 /**
@@ -39,7 +41,12 @@ export function useDictionaryHover(dictionaryPopupDelay: number) {
       dictionaryHoverKeyRef.current = null;
       return;
     }
-    const { offset, rect: anchorRect } = hit;
+    const { rect: anchorRect } = hit;
+    // With the Jiten reader on, a lookup starts at the start of Jiten's word,
+    // so the Jiten card and the local dictionaries agree on the word, and
+    // moving within it does not open it again.
+    const jiten = useJitenStore.getState();
+    const offset = (jiten.status?.active ? tokenAt(jiten.tokens(text), hit.offset)?.start : undefined) ?? hit.offset;
 
     const key = `${text}:${offset}`;
     if (dictionaryHoverKeyRef.current === key) return;

@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
+    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible,
 };
 
@@ -182,6 +182,15 @@ fn window_title(hwnd: HWND) -> String {
     }
 }
 
+fn window_class(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let written = unsafe { GetClassNameW(hwnd, &mut buf) };
+    if written <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..written as usize])
+}
+
 fn window_pid(hwnd: HWND) -> u32 {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
@@ -205,6 +214,7 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, _lparam: LPARAM) -> BOOL {
             pid,
             title,
             process: String::new(),
+            class: window_class(hwnd),
         })
     });
     BOOL(1)
@@ -233,6 +243,7 @@ pub fn foreground_window() -> Option<WindowInfo> {
         pid,
         title: window_title(hwnd),
         process: String::new(),
+        class: window_class(hwnd),
     })
 }
 
@@ -248,4 +259,24 @@ pub fn idle_seconds() -> u64 {
     }
     let tick = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
     tick.saturating_sub(info.dwTime) as u64 / 1000
+}
+
+/// The Steam folder from the registry, for the current user or the machine.
+pub fn steam_roots() -> Vec<std::path::PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+    let mut roots: Vec<std::path::PathBuf> = [
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+    ]
+    .into_iter()
+    .filter_map(|(hive, key, value)| {
+        let path: String = RegKey::predef(hive).open_subkey(key).ok()?.get_value(value).ok()?;
+        let path = std::path::PathBuf::from(path.replace('/', "\\"));
+        path.is_dir().then_some(path)
+    })
+    .collect();
+    roots.dedup_by(|a, b| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()));
+    roots
 }

@@ -180,3 +180,26 @@ export function balanceRatio(reading: number, listening: number): string {
   const divisor = gcd(left, right) || 1;
   return `${left / divisor}:${right / divisor}`;
 }
+
+// ── dashboard heatmap layout ───────────────────────────────────────────
+
+export const HEATMAP_MAX_WEEKS = 53;
+export const HEATMAP_GAP = 4;
+const HEATMAP_MIN_WEEKS = 12;
+const HEATMAP_MIN_CELL = 12;
+const HEATMAP_MAX_CELL = 20;
+// The weekday names, the card's padding and room for a month name over the
+// last column take about 92 pixels.
+const HEATMAP_CHROME = 92;
+
+/**
+ * A year of days when the card is wide enough, with cells that grow to fill
+ * it up to 20 px. A narrow card keeps 12 px cells and shows fewer weeks.
+ */
+export function heatmapLayout(width: number): { weeks: number; cell: number } {
+  const room = Math.max(0, width - HEATMAP_CHROME);
+  const cell = Math.min(HEATMAP_MAX_CELL, Math.floor(room / HEATMAP_MAX_WEEKS) - HEATMAP_GAP);
+  if (cell >= HEATMAP_MIN_CELL) return { weeks: HEATMAP_MAX_WEEKS, cell };
+  const weeks = Math.floor(room / (HEATMAP_MIN_CELL + HEATMAP_GAP));
+  return { weeks: Math.min(HEATMAP_MAX_WEEKS, Math.max(HEATMAP_MIN_WEEKS, weeks)), cell: HEATMAP_MIN_CELL };
+}

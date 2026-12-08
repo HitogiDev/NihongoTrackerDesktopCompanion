@@ -33,11 +33,24 @@ src-tauri/src/
   parser.rs      Parser de nombres de release (tests dentro)
   playback.rs    Posición real: IPC de mpv y interfaz web de MPC
   watcher.rs     Bucle de detección; convierte sesiones en logs
+  detect.rs      Obras sin registrar a Pendientes (ver CLAUDE.md, "Obras detectadas")
+  engines.rs     Motores de VN y limpieza del título de ventana
+  emulators.rs   Juegos de emulador, claves `<exe>#<id>`
+  steam.rs       Juegos de Steam desde sus manifiestos
+  launcher.rs    Jugar: herramienta de idioma, Steam o directo
+  locale_tools.rs Detección de LE y NTLEA, descarga de LE fijada por SHA-256
+  program_guess.rs Alta manual: motor, Steam, emulador y búsqueda desde un programa
+  library_progress.rs Estado, tiempo y fechas por obra desde la lista de inmersión
+  line_echoes.rs Copias y partes repetidas de una línea (`texthooker_skip_echoes`)
+  title_parser.rs Sección y ruta desde el título de una VN
+  vn_routes.rs   Pista `_route` a `vnRoute` al enviar
   texthooker.rs  Cliente WebSocket Textractor/Agent + lector de portapapeles
   api.rs         Cliente REST (x-api-key)
   connection.rs  Comprobación de cuenta, usuario y estado compartido entre ventanas
   streak.rs      Aviso de "racha en riesgo": day-keys, ventana y antirruido
   discord.rs     Rich Presence opcional: política de privacidad + hilo de IPC
+  presence_template.rs Plantillas de las líneas de Discord
+  screenshots.rs Capturas de la ventana activa y su galería
   mining.rs      Frases guardadas desde líneas del texthooker
   i18n.rs        Los pocos textos que muestra Rust (bandeja y notificaciones)
   sync.rs        Outbox con reintentos + push de líneas
@@ -166,11 +179,16 @@ maqueta.
 
 Orden de la política, y no se puede reordenar:
 
-1. Obra o proceso en la lista negra → no se publica **nada**, ni genérico.
+1. Obra o proceso en la lista negra con `mode: block` → no se publica **nada**, ni genérico. Con `mode: generic` (privacidad por obra) cuenta como el modo genérico del punto 2.
 2. Portada adulta en VN (`isAdultImage`), `isAdult` en otros tipos, media sin resolver, o el modo genérico global → presencia genérica
    ("Inmersión en japonés"), sin título ni portada. El progreso (episodio o
    caracteres) sí se queda: no identifica nada.
-3. Si no, la presencia completa.
+3. Si no, la presencia completa. Solo aquí aplica el constructor de presencia
+   (`Settings::discord_template`, `presence_template.rs`, adaptado de shiori):
+   plantillas de las tres líneas con variables (`presence_template::VARIABLES`).
+   Una variable vacía quita su segmento y el separador. Una línea vacía conserva
+   el texto por defecto. `discord_template_preview` rellena la plantilla con la
+   sesión actual o con valores de ejemplo.
 
 - `isAdult` viaja con los datos, no se consulta al vuelo: `MediaMatch.is_adult`
   y la columna `vn_apps.is_adult` (migración en `db::MIGRATIONS`, porque SQLite

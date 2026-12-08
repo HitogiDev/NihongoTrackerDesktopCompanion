@@ -62,6 +62,8 @@ pub async fn save_settings(
     let shortcuts_changed = previous_overlay.toggle_shortcut != settings.reading_overlay.toggle_shortcut
         || previous_overlay.interaction_shortcut != settings.reading_overlay.interaction_shortcut;
     let topmost_changed = previous_overlay.always_on_top != settings.reading_overlay.always_on_top;
+    let screenshot_shortcut_changed = previous.screenshot_shortcut != settings.screenshot_shortcut;
+    let previous_screenshot_shortcut = previous.screenshot_shortcut.clone();
     state.db.save_settings(&settings).map_err(err)?;
     // Suggestions turned on, or a new key: the loop looks again now.
     state.manga.suggest_wake.notify_one();
@@ -156,6 +158,19 @@ pub async fn save_settings(
 
     crate::set_overlay_enabled(&app, settings.overlay_enabled);
 
+    if previous.jiten_enabled != settings.jiten_enabled
+        || previous.jiten_mirror_logs != settings.jiten_mirror_logs
+        || previous.jiten_api_base_url != settings.jiten_api_base_url
+    {
+        if previous.jiten_api_base_url != settings.jiten_api_base_url {
+            let _ = state.db.jiten_forget_account();
+            state.jiten.states.lock().unwrap().clear();
+            *state.jiten.parse_version.lock().unwrap() = None;
+        }
+        state.jiten.mirror_wake.notify_one();
+        crate::jiten::emit_status(&app).await;
+    }
+
     let _ = app.emit("settings://changed", &settings);
     if !settings.reading_overlay.popup_enabled {
         if crate::reading_overlay::snapshot(&app).popup.is_some_and(|popup| popup.mode == "dictionary") {
@@ -163,6 +178,16 @@ pub async fn save_settings(
         }
     }
     if shortcuts_changed { crate::reading_overlay::apply_shortcuts(&app, &settings); }
+    // A shortcut that cannot be registered goes back to the previous one, so the
+    // saved settings match what works. The error comes after the rest of the save.
+    let mut shortcut_failed = false;
+    if screenshot_shortcut_changed && !crate::screenshots::apply_shortcut(&app, &settings.screenshot_shortcut) {
+        shortcut_failed = true;
+        settings.screenshot_shortcut = previous_screenshot_shortcut.clone();
+        state.db.save_settings(&settings).map_err(err)?;
+        *state.settings.write().await = settings.clone();
+        crate::screenshots::apply_shortcut(&app, &settings.screenshot_shortcut);
+    }
     if topmost_changed {
         for label in [crate::reading_overlay::LABEL, crate::reading_overlay::POPUP_LABEL,
             crate::reading_overlay::SETTINGS_LABEL] {
@@ -184,6 +209,9 @@ pub async fn save_settings(
                 let _ = crate::connection::check(&handle).await;
             }
         });
+    }
+    if shortcut_failed {
+        return Err("screenshots:errors.shortcut".into());
     }
     Ok(settings)
 }
@@ -256,9 +284,13 @@ pub struct ProcessEntry {
     pub name: String,
     pub pid: u32,
     pub title: Option<String>,
+    /// The novel engine of a program with a window, as the automatic
+    /// detection sees it.
+    pub engine: Option<String>,
 }
 
 /// Visible windows first (that's what the user recognises), then the rest.
+/// Among the windows, programs with a novel engine come first.
 #[tauri::command]
 pub fn list_processes() -> CmdResult<Vec<ProcessEntry>> {
     let mut sys = System::new();
@@ -276,14 +308,20 @@ pub fn list_processes() -> CmdResult<Vec<ProcessEntry>> {
         if let Some(process) = sys.process(sysinfo::Pid::from_u32(w.pid)) {
             let name = crate::platform::process_key(process);
             if seen.insert(name.clone()) {
+                let exe_path = process.exe();
+                let listing = exe_path.map(crate::engines::folder_listing).unwrap_or_default();
+                let engine = crate::engines::detect(&name, &w.class, exe_path, &listing).map(|(engine, _)| engine.to_string());
                 entries.push(ProcessEntry {
                     name,
                     pid: w.pid,
                     title: Some(w.title),
+                    engine,
                 });
             }
         }
     }
+    // A stable sort keeps the window order inside each group.
+    entries.sort_by_key(|entry| entry.engine.is_none());
 
     for (pid, process) in sys.processes() {
         let name = crate::platform::process_key(process);
@@ -292,10 +330,55 @@ pub fn list_processes() -> CmdResult<Vec<ProcessEntry>> {
                 name,
                 pid: pid.as_u32(),
                 title: None,
+                engine: None,
             });
         }
     }
     Ok(entries)
+}
+
+/// Reads one program for the manual add form: a file the user chose (`path`)
+/// or a running process (`pid`). A running copy of the file gives its window
+/// title too.
+#[tauri::command]
+pub fn inspect_program(path: Option<String>, pid: Option<u32>) -> CmdResult<crate::program_guess::ProgramGuess> {
+    let mut sys = System::new();
+    let refresh = ProcessRefreshKind::new().with_exe(sysinfo::UpdateKind::OnlyIfNotSet);
+    #[cfg(not(windows))]
+    let refresh = refresh.with_cmd(sysinfo::UpdateKind::OnlyIfNotSet);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
+
+    let chosen = path.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(std::path::PathBuf::from);
+    let process = match (pid, &chosen) {
+        (Some(pid), _) => sys.process(sysinfo::Pid::from_u32(pid)),
+        (None, Some(file)) => sys.processes().values().find(|process| process.exe().is_some_and(|exe| exe == file.as_path())),
+        (None, None) => return Err("errors.noProgram".into()),
+    };
+    if pid.is_some() && process.is_none() {
+        return Err("errors.programClosed".into());
+    }
+    let exe_path = chosen.or_else(|| process.and_then(|p| p.exe()).map(|exe| exe.to_path_buf()));
+    let exe = match process {
+        Some(process) => crate::platform::process_key(process),
+        None => exe_path
+            .as_ref()
+            .and_then(|file| file.file_name())
+            .map(|name| name.to_string_lossy().trim_end_matches(".app").to_ascii_lowercase())
+            .unwrap_or_default(),
+    };
+    let window = process.and_then(|process| {
+        let pid = process.pid().as_u32();
+        crate::platform::visible_windows().into_iter().find(|window| window.pid == pid)
+    });
+    let listing = exe_path.as_deref().map(crate::engines::folder_listing).unwrap_or_default();
+    let steam = exe_path.as_deref().and_then(crate::steam::app_for_exe).map(|app| app.name);
+    Ok(crate::program_guess::guess(
+        &exe,
+        exe_path.as_deref(),
+        window.as_ref().map(|w| (w.title.as_str(), w.class.as_str())),
+        &listing,
+        steam,
+    ))
 }
 
 // ── mpv setup ──────────────────────────────────────────────────────────
@@ -388,6 +471,18 @@ pub async fn confirm_pending(
 
     let mut body = payload
         .unwrap_or_else(|| serde_json::from_str(&stored.payload).unwrap_or(Value::Null));
+    if body.get("_detected").is_none() {
+        // The UI sends its edited copy without it; the stored one still has it.
+        if let Ok(stored) = serde_json::from_str::<Value>(&stored.payload) {
+            if let Some(detected) = stored.get("_detected") {
+                body["_detected"] = detected.clone();
+            }
+        }
+    }
+    keep_route_hint(&mut body, &stored.payload);
+    if body.is_object() {
+        crate::jiten::mirror::keep_hint(&mut body);
+    }
     if let Some(obj) = body.as_object_mut() {
         obj.remove("_detected");
     }
@@ -462,6 +557,45 @@ pub async fn restore_database(app: AppHandle, state: State<'_, AppState>, path: 
 }
 
 /// Edit a queued or failed log before it goes out.
+/// Keeps the `_route` hint of a stored payload in an edited one, unless the
+/// UI chose a route (`vnRoute`) or none (`_route: null`).
+fn keep_route_hint(body: &mut Value, stored: &str) {
+    if body.get("_route").is_none() && body.get("vnRoute").is_none() {
+        if let Ok(stored) = serde_json::from_str::<Value>(stored) {
+            if let Some(route) = stored.get("_route") {
+                body["_route"] = route.clone();
+            }
+        }
+    }
+    if body.get("_route").is_some_and(Value::is_null) {
+        if let Some(obj) = body.as_object_mut() {
+            obj.remove("_route");
+        }
+    }
+}
+
+#[cfg(test)]
+mod route_hint_tests {
+    use super::keep_route_hint;
+    use serde_json::json;
+
+    #[test]
+    fn an_edit_keeps_the_hint_unless_it_chose() {
+        let stored = r#"{"type":"vn","_route":{"kind":"common"}}"#;
+        let mut kept = json!({ "type": "vn" });
+        keep_route_hint(&mut kept, stored);
+        assert_eq!(kept["_route"], json!({ "kind": "common" }));
+
+        let mut chosen = json!({ "type": "vn", "vnRoute": "r1" });
+        keep_route_hint(&mut chosen, stored);
+        assert!(chosen.get("_route").is_none());
+
+        let mut none = json!({ "type": "vn", "_route": null });
+        keep_route_hint(&mut none, stored);
+        assert!(none.get("_route").is_none());
+    }
+}
+
 #[tauri::command]
 pub async fn update_outbox(
     app: AppHandle,
@@ -476,6 +610,9 @@ pub async fn update_outbox(
         // A drain in flight holds the old payload in memory and would mark the
         // row sent after delivering it, so the edit waits for it to finish.
         let _drain = state.outbox_flush.lock().await;
+        if let Some(stored) = state.db.outbox_payload(&id).map_err(err)? {
+            keep_route_hint(&mut payload, &stored);
+        }
         let updated = state
             .db
             .update_outbox_log(&id, &payload.to_string())
@@ -852,6 +989,44 @@ pub fn launch_program(path: String) -> CmdResult<()> {
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let result = std::process::Command::new(&path).spawn();
     result.map(|_| ()).map_err(err)
+}
+
+/// Play from the library: the chosen locale tool, Steam for a Steam game, or
+/// a direct start. Errors are i18n keys under `library:`.
+#[tauri::command]
+pub async fn launch_work(app: AppHandle, state: State<'_, AppState>, exe: String) -> CmdResult<()> {
+    let entry = state
+        .db
+        .list_vn_apps()
+        .map_err(err)?
+        .into_iter()
+        .find(|entry| entry.exe.eq_ignore_ascii_case(&exe))
+        .ok_or_else(|| "errors.programNotFound".to_string())?;
+    let settings = state.settings_snapshot().await;
+    let launch = crate::launcher::plan(
+        entry.launch_path.as_deref(),
+        entry.launcher.as_deref(),
+        settings.locale_emulator_path.as_deref(),
+        settings.ntlea_path.as_deref(),
+        crate::steam::app_for_exe,
+        |path| path.is_file(),
+    )
+    .map_err(String::from)?;
+    match launch {
+        crate::launcher::Launch::Direct(path) => launch_program(path.to_string_lossy().to_string()),
+        crate::launcher::Launch::Url(url) => {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().open_url(url, None::<&str>).map_err(err)
+        }
+        crate::launcher::Launch::Tool { program, args, dir } => {
+            let mut command = std::process::Command::new(program);
+            command.args(args);
+            if dir.is_dir() {
+                command.current_dir(dir);
+            }
+            command.spawn().map(|_| ()).map_err(err)
+        }
+    }
 }
 
 // ── texthooker ─────────────────────────────────────────────────────────
@@ -1558,6 +1733,55 @@ pub async fn dictionary_lookup(
     })
     .await
     .map_err(err)?
+}
+
+// ── Jiten ──────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn jiten_status(app: AppHandle, state: State<'_, AppState>) -> CmdResult<crate::jiten::JitenStatus> {
+    let settings = state.settings_snapshot().await;
+    Ok(crate::jiten::status(&app, &settings))
+}
+
+/// Checks the key against Jiten before keeping it. The key never comes back.
+#[tauri::command]
+pub async fn jiten_set_key(app: AppHandle, key: String) -> CmdResult<crate::jiten::JitenStatus> {
+    crate::jiten::set_key(&app, &key).await
+}
+
+#[tauri::command]
+pub async fn jiten_clear_key(app: AppHandle) -> CmdResult<crate::jiten::JitenStatus> {
+    crate::jiten::clear_key(&app).await
+}
+
+#[tauri::command]
+pub async fn jiten_parse(app: AppHandle, texts: Vec<String>) -> CmdResult<crate::jiten::reader::JitenParse> {
+    crate::jiten::reader::parse(&app, texts).await
+}
+
+#[tauri::command]
+pub async fn jiten_word_action(
+    app: AppHandle,
+    word_id: i64,
+    reading_index: i64,
+    action: crate::jiten::reader::JitenAction,
+    sentence: Option<String>,
+    content_id: Option<String>,
+) -> CmdResult<crate::jiten::reader::JitenWordState> {
+    crate::jiten::reader::word_action(&app, word_id, reading_index, action, sentence, content_id).await
+}
+
+#[tauri::command]
+pub async fn jiten_study_decks(app: AppHandle) -> CmdResult<Vec<crate::jiten::reader::JitenStudyDeck>> {
+    crate::jiten::reader::study_decks(&app).await
+}
+
+#[tauri::command]
+pub async fn jiten_retry_mirror(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.db.jiten_retry_failed().map_err(err)?;
+    state.jiten.mirror_wake.notify_one();
+    crate::jiten::emit_status(&app).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -2554,4 +2778,222 @@ pub async fn manga_ext_refresh_series(app: AppHandle, state: State<'_, AppState>
     crate::manga::suwayomi::library::add(&state.db, &server, &source_id, manga_id, true).await.map_err(ext_err)?;
     let _ = app.emit(crate::manga::library::LIBRARY_CHANGED, ());
     Ok(())
+}
+
+// ── detected works (`detect.rs`) ─────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_detected_works(state: State<'_, AppState>) -> CmdResult<Vec<crate::detect::DetectedWork>> {
+    state.db.list_detected_works().map_err(err)
+}
+
+/// Links a candidate: creates its library entry and, with `log_time`, a
+/// pending log for the time counted so far. The candidate leaves Pending.
+#[tauri::command]
+pub async fn link_detected_work(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    media: crate::detect::LinkMedia,
+    log_time: bool,
+) -> CmdResult<Vec<VnApp>> {
+    let work = state.db.get_detected_work(&key).map_err(err)?.ok_or_else(|| "errors.detectedWorkGone".to_string())?;
+    let entry = crate::detect::library_entry(&work, &media);
+    state.db.upsert_vn_app(&entry).map_err(err)?;
+    if log_time {
+        if let Some(payload) = crate::detect::pending_payload(&work, &entry) {
+            crate::sync::add_pending(&app, &payload, &entry.media_type);
+        }
+    }
+    state.db.delete_detected_work(&key).map_err(err)?;
+    let _ = app.emit(crate::sync::EVT_PENDING, ());
+    state.db.list_vn_apps().map_err(err)
+}
+
+/// "Not a visual novel": the program is never suggested again.
+#[tauri::command]
+pub async fn ignore_detected_work(app: AppHandle, state: State<'_, AppState>, key: String) -> CmdResult<()> {
+    state.db.ignore_detected_work(&key).map_err(err)?;
+    crate::detect::ignored_changed();
+    let _ = app.emit(crate::sync::EVT_PENDING, ());
+    Ok(())
+}
+
+/// Forgets the ignored programs. Returns how many there were.
+#[tauri::command]
+pub async fn clear_ignored_detected_works(state: State<'_, AppState>) -> CmdResult<usize> {
+    let cleared = state.db.clear_ignored_detected_works().map_err(err)?;
+    crate::detect::ignored_changed();
+    Ok(cleared)
+}
+
+/// The route selector of a pending VN log: the VN's routes and the route
+/// that the session's hint points to.
+#[tauri::command]
+pub async fn vn_route_choices(state: State<'_, AppState>, media_id: String, hint: Option<Value>) -> CmdResult<crate::vn_routes::RouteChoices> {
+    let client = state.client().await;
+    let raw = client.vn_routes(&media_id).await.map_err(err)?;
+    let data: crate::vn_routes::RoutesResponse = serde_json::from_value(raw).map_err(err)?;
+    let hint = hint.and_then(|route| crate::vn_routes::hint_from_payload(&json!({ "_route": route })));
+    Ok(crate::vn_routes::choices(hint.as_ref(), data))
+}
+
+/// The presence builder preview: the lines of a template with the values of
+/// the session now, or with sample values when nothing would show.
+#[tauri::command]
+pub async fn discord_template_preview(
+    state: State<'_, AppState>,
+    template: crate::presence_template::PresenceTemplate,
+) -> CmdResult<crate::presence_template::FilledLines> {
+    let mut settings = state.settings_snapshot().await;
+    settings.discord_rpc = true;
+    settings.discord_template = crate::presence_template::PresenceTemplate { enabled: true, ..template.clone() };
+    let blacklist = state.db.discord_blacklist().unwrap_or_default();
+    let snapshot = state.tracker.read().await.clone();
+    let decision = crate::discord::decide(&snapshot, &settings, &blacklist, chrono::Utc::now().timestamp());
+    if let crate::discord::Decision::Show { presence, .. } = decision {
+        if !presence.generic {
+            return Ok(crate::presence_template::FilledLines {
+                details: presence.details,
+                state: presence.state,
+                large_text: presence.large_text,
+            });
+        }
+    }
+    let vars = crate::presence_template::sample_vars(&settings.language);
+    let value = |name: &str| vars.iter().find(|(key, _)| *key == name).map(|(_, v)| v.clone()).unwrap_or_default();
+    let fallback = crate::presence_template::FilledLines {
+        details: value("activity"),
+        state: value("progress"),
+        large_text: value("title"),
+    };
+    Ok(crate::presence_template::fill_lines(&template, &vars, &fallback))
+}
+
+// ── library ────────────────────────────────────────────────────────────
+
+/// Time, status and dates of the account's VNs and games. Offline, or when
+/// the server fails, it answers the last copy with `cached: true`.
+#[tauri::command]
+pub async fn library_progress(state: State<'_, AppState>) -> CmdResult<crate::library_progress::LibraryProgress> {
+    use crate::library_progress::{parse, LibraryProgress, KV_KEY};
+    let kept = || {
+        state
+            .db
+            .get_kv(KV_KEY)
+            .and_then(|raw| serde_json::from_str::<Vec<crate::library_progress::WorkProgress>>(&raw).ok())
+            .map(|works| LibraryProgress { works, cached: true })
+    };
+    let Some(username) = state.settings_snapshot().await.username else {
+        return kept().ok_or_else(|| "no username configured".to_string());
+    };
+    let client = state.client().await;
+    match client.immersion_list(&username).await {
+        Ok(list) => {
+            let works = parse(&list);
+            if let Ok(raw) = serde_json::to_string(&works) {
+                let _ = state.db.set_kv(KV_KEY, &raw);
+            }
+            Ok(LibraryProgress { works, cached: false })
+        }
+        Err(error) => kept().ok_or_else(|| err(error)),
+    }
+}
+
+// ── locale tools ───────────────────────────────────────────────────────
+
+fn locale_emulator_dir(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
+    Ok(app.path().app_data_dir().map_err(err)?.join("tools").join("locale-emulator"))
+}
+
+/// Finds Locale Emulator and NTLEA in the usual folders. Changes nothing.
+#[tauri::command]
+pub async fn detect_locale_tools(app: AppHandle) -> CmdResult<crate::locale_tools::LocaleTools> {
+    let own = locale_emulator_dir(&app)?;
+    let tools = own.parent().map(std::path::Path::to_path_buf).unwrap_or(own);
+    tauri::async_runtime::spawn_blocking(move || crate::locale_tools::detect(&crate::locale_tools::default_roots(&tools)))
+        .await
+        .map_err(err)
+}
+
+/// Downloads the pinned Locale Emulator release into the app data folder and
+/// sets it as the Locale Emulator path. Errors are i18n keys under `settings:`.
+#[tauri::command]
+pub async fn install_locale_emulator(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
+    let dest = locale_emulator_dir(&app)?;
+    let bytes = crate::locale_tools::download().await.map_err(|key| format!("settings:{key}"))?;
+    let exe = tauri::async_runtime::spawn_blocking(move || crate::locale_tools::extract(&bytes, &dest))
+        .await
+        .map_err(err)?
+        .map_err(|key| format!("settings:{key}"))?;
+    let path = exe.to_string_lossy().to_string();
+
+    let mut current = state.settings.write().await;
+    let mut updated = current.clone();
+    updated.locale_emulator_path = Some(path.clone());
+    state.db.save_settings(&updated).map_err(err)?;
+    *current = updated.clone();
+    drop(current);
+    let _ = app.emit("settings://changed", updated);
+    Ok(path)
+}
+
+// ── screenshots ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn take_screenshot(app: AppHandle) -> CmdResult<crate::screenshots::Screenshot> {
+    crate::screenshots::take(&app).await
+}
+
+#[tauri::command]
+pub fn list_screenshots(state: State<'_, AppState>) -> CmdResult<Vec<crate::screenshots::Screenshot>> {
+    state.db.list_screenshots(2000).map_err(err)
+}
+
+/// The bytes of a capture (`full`) or of its thumbnail, as base64.
+#[tauri::command]
+pub async fn screenshot_image(state: State<'_, AppState>, id: String, full: bool) -> CmdResult<String> {
+    use base64::Engine;
+    let shot = state.db.get_screenshot(&id).map_err(err)?.ok_or("screenshots:errors.notFound")?;
+    let path = if full { shot.path } else { shot.thumb_path };
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(path)).await.map_err(err)?.map_err(err)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+#[tauri::command]
+pub fn delete_screenshot(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let Some(shot) = state.db.get_screenshot(&id).map_err(err)? else { return Ok(()) };
+    state.db.delete_screenshot(&id).map_err(err)?;
+    if let Ok(base) = app.path().app_data_dir() {
+        for file in [&shot.path, &shot.thumb_path] {
+            let path = std::path::Path::new(file);
+            if crate::screenshots::owns(&base, path) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let _ = app.emit(crate::screenshots::EVT_TAKEN, json!({ "removed": id }));
+    Ok(())
+}
+
+/// Writes an edited image to the path the user chose in the save dialog.
+#[tauri::command]
+pub async fn export_image(path: String, data: String) -> CmdResult<()> {
+    use base64::Engine;
+    let target = std::path::PathBuf::from(&path);
+    if !crate::screenshots::export_allowed(&target) {
+        return Err("screenshots:errors.exportType".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(target, bytes)).await.map_err(err)?.map_err(err)
+}
+
+#[tauri::command]
+pub fn whats_new(app: AppHandle) -> Option<crate::updater::WhatsNew> {
+    crate::updater::whats_new(&app)
+}
+
+#[tauri::command]
+pub fn dismiss_whats_new(app: AppHandle) {
+    crate::updater::dismiss_whats_new(&app)
 }
