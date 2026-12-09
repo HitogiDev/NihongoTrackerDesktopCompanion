@@ -28,40 +28,62 @@ pub fn immersion_presence(snapshot: &crate::state::TrackerSnapshot, settings: &c
         return json!({"sharing": false, "active": false});
     }
     let inactive = json!({"sharing": true, "active": false});
+    struct Current {
+        reason: crate::discord::Reason,
+        title: String,
+        media_type: String,
+        media_id: Option<String>,
+        started_at: String,
+        elapsed: u64,
+    }
     // The same policy as Discord for every kind of session: a blacklisted work
     // shares nothing, an adult or unresolved one only says "immersing".
-    let title_for = |reason: crate::discord::Reason, title: &str| {
-        if reason == crate::discord::Reason::Full {
-            title.to_string()
-        } else {
-            crate::i18n::discord_generic(&settings.language).to_string()
-        }
-    };
     let current = if let Some(session) = snapshot.vn.as_ref().filter(|session| session.counting) {
         match crate::discord::vn_privacy(session, settings, blacklist) {
             Err(_) => return inactive,
-            Ok(reason) => Some((title_for(reason, &session.media_title), session.media_type.clone(), session.started_at.clone(), session.elapsed_secs)),
+            Ok(reason) => Some(Current { reason, title: session.media_title.clone(), media_type: session.media_type.clone(), media_id: Some(session.content_id.clone()), started_at: session.started_at.clone(), elapsed: session.elapsed_secs }),
         }
     } else if let Some(manga) = snapshot.manga.as_ref().filter(|session| session.counting) {
         match crate::discord::manga_privacy(manga, settings, blacklist) {
             Err(_) => return inactive,
-            Ok(reason) => Some((title_for(reason, manga.title()), "manga".to_string(), manga.started_at.clone(), manga.elapsed_secs)),
+            Ok(reason) => Some(Current { reason, title: manga.title().to_string(), media_type: "manga".to_string(), media_id: manga.media_id.clone(), started_at: manga.started_at.clone(), elapsed: manga.elapsed_secs }),
         }
     } else if let Some(session) = snapshot.anime.as_ref().filter(|session| !session.paused && session.media.is_some()) {
         match crate::discord::anime_privacy(session, settings, blacklist) {
             Err(_) => return inactive,
             Ok(reason) => {
-                let title = session.media.as_ref().map(|media| media.title.as_str()).unwrap_or_default();
-                Some((title_for(reason, title), "anime".to_string(), session.started_at.clone(), session.elapsed_secs))
+                let media = session.media.as_ref();
+                Some(Current {
+                    reason,
+                    title: media.map(|media| media.title.clone()).unwrap_or_default(),
+                    media_type: media.map(|media| media.media_type.clone()).filter(|kind| !kind.is_empty()).unwrap_or_else(|| "anime".to_string()),
+                    media_id: media.map(|media| media.content_id.clone()),
+                    started_at: session.started_at.clone(),
+                    elapsed: session.elapsed_secs,
+                })
             }
         }
     } else {
         None
     };
-    match current {
-        Some((title, media_type, started_at, elapsed)) => json!({"sharing": true, "active": true, "mediaTitle": title, "mediaType": media_type, "startedAt": started_at, "elapsedSeconds": elapsed}),
-        None => inactive,
-    }
+    let Some(current) = current else { return inactive };
+    // A hidden title also hides the media ID, because the ID leads to the title.
+    // `titleHidden` lets the profile show only the verb ("Reading") and the time.
+    // Older Companions still read `mediaTitle`, so it keeps the generic text.
+    let full = current.reason == crate::discord::Reason::Full;
+    let title = if full { current.title } else { crate::i18n::discord_generic(&settings.language).to_string() };
+    let media_id = current.media_id.filter(|id| full && !id.trim().is_empty());
+    json!({
+        "sharing": true,
+        "active": true,
+        "source": "desktop",
+        "mediaTitle": title,
+        "titleHidden": !full,
+        "mediaType": current.media_type,
+        "mediaId": media_id,
+        "startedAt": current.started_at,
+        "elapsedSeconds": current.elapsed,
+    })
 }
 
 pub fn spawn_presence_sync(app: AppHandle) {
@@ -713,6 +735,24 @@ mod presence_tests {
         assert_eq!(payload["mediaType"], "manga");
         assert_eq!(payload["elapsedSeconds"], 600);
         assert_eq!(payload["startedAt"], "2026-08-12T20:00:00Z");
+        assert_eq!(payload["source"], "desktop");
+        assert_eq!(payload["mediaId"], "30104");
+        assert_eq!(payload["titleHidden"], false);
+    }
+
+    #[test]
+    fn a_hidden_title_also_hides_the_media_id() {
+        let adult = immersion_presence(&reading(Some("30104"), true), &sharing(), &[]);
+        assert_eq!(adult["titleHidden"], true);
+        assert!(adult["mediaId"].is_null());
+
+        let generic = Settings { discord_generic_mode: true, ..sharing() };
+        let novel = immersion_presence(&playing(false), &generic, &[]);
+        assert_eq!(novel["titleHidden"], true);
+        assert!(novel["mediaId"].is_null());
+
+        let unlinked = immersion_presence(&reading(None, false), &sharing(), &[]);
+        assert!(unlinked["mediaId"].is_null());
     }
 
     #[test]

@@ -1073,7 +1073,10 @@ Biblioteca local y lector en `src-tauri/src/manga/` y `src/screens/Manga.tsx` +
   que Discord (`discord::vn_privacy`, `manga_privacy`, `anime_privacy`, que
   `decide` también usa): lista negra = nada, adulta (o portada adulta en una
   VN), sin vincular o modo genérico = solo "Inmersión en japonés". La lista
-  negra se aplica aunque Discord esté apagado.
+  negra se aplica aunque Discord esté apagado. El cuerpo lleva `source:
+  "desktop"`, `mediaId` (solo con el título visible) y `titleHidden` (true
+  cuando el título es el genérico). El perfil web de NihongoTracker usa los
+  mismos datos: con `titleHidden` solo muestra el verbo y el tiempo.
 - Un servidor que rechaza las credenciales (`last_error = 'unauthorized'`)
   cuenta como uno caído en la ficha (`unreachableReason`): "Leer" solo ofrece
   lo descargado y el aviso dice por qué. Los contadores pasan por
