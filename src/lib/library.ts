@@ -6,8 +6,10 @@ export const LIBRARY_SORTS: LibrarySort[] = ['mostRead', 'recent', 'title'];
 
 /** The label of a card. `reading` is the account status `in_progress`. */
 export type CardStatus = 'nowReading' | 'reading' | 'completed' | 'paused' | 'dropped' | 'planning' | 'none';
-export type StatusFilter = 'all' | Exclude<CardStatus, 'nowReading'>;
-export const STATUS_FILTERS: StatusFilter[] = ['all', 'reading', 'completed', 'paused', 'dropped', 'planning', 'none'];
+export type StatusFilter = Exclude<CardStatus, 'nowReading'>;
+export const STATUS_FILTERS: StatusFilter[] = ['reading', 'completed', 'paused', 'dropped', 'planning', 'none'];
+export type LibraryType = 'vn' | 'game';
+export const LIBRARY_TYPES: LibraryType[] = ['vn', 'game'];
 
 export interface LibraryCard {
   app: VnApp;
@@ -48,13 +50,17 @@ export function cardStatus(card: LibraryCard): CardStatus {
   return card.nowReading ? 'nowReading' : card.status;
 }
 
+/**
+ * The cards that pass the filters. As in the web immersion list, types and
+ * statuses are sets: the chosen ones show, and choosing none shows nothing.
+ */
 export function filterCards(
   cards: LibraryCard[],
-  { text, type, status }: { text: string; type: 'all' | 'vn' | 'game'; status: StatusFilter },
+  { text, types, statuses }: { text: string; types: readonly string[]; statuses: readonly StatusFilter[] },
 ): LibraryCard[] {
   const needle = text.trim().toLowerCase();
-  return cards.filter((card) => (type === 'all' || card.app.media_type === type)
-    && (status === 'all' || card.status === status)
+  return cards.filter((card) => types.includes(card.app.media_type)
+    && statuses.includes(card.status)
     && (!needle || `${card.app.media_title} ${card.app.exe}`.toLowerCase().includes(needle)));
 }
 

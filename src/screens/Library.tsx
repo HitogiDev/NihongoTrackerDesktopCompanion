@@ -1,8 +1,32 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, BookOpenText, Grid2X2, Link2, List, Pencil, Play, Plus, Search, Terminal, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Ban,
+  BookOpenText,
+  Circle,
+  CircleCheck,
+  Clock,
+  Filter,
+  Gamepad2,
+  Grid2X2,
+  Link2,
+  List,
+  ListFilter,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Star,
+  Terminal,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react';
 import { Button } from '../components/ui/Button';
+import { MultiSelectDropdown, SingleSelectDropdown } from '../components/ui/MultiSelectDropdown';
+import { MEDIA_TYPE_CLASSES, MEDIA_TYPE_COLORS } from '../constants/mediaColors';
 import { EmptyState, ErrorState } from '../components/ui/Empty';
 import { Modal } from '../components/ui/Modal';
 import { Page, SectionTitle } from '../components/ui/Page';
@@ -15,12 +39,14 @@ import {
   filterCards,
   LIBRARY_SORTS,
   libraryCards,
+  LIBRARY_TYPES,
   librarySummary,
   sortCards,
   STATUS_FILTERS,
   type CardStatus,
   type LibraryCard,
   type LibrarySort,
+  type LibraryType,
   type StatusFilter,
 } from '../lib/library';
 import { useAppStore } from '../store/useAppStore';
@@ -29,30 +55,46 @@ import i18n from '../i18n';
 import type { VnApp } from '../lib/types';
 
 type LibraryView = 'grid' | 'list';
-type TypeFilter = 'all' | 'vn' | 'game';
 interface Options {
   view: LibraryView;
   sort: LibrarySort;
   descending: boolean;
-  status: StatusFilter;
-  type: TypeFilter;
+  statuses: StatusFilter[];
+  types: LibraryType[];
 }
 
 const OPTIONS_KEY = 'library:options';
 const LEGACY_VIEW_KEY = 'library:view';
 const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-6';
 
+// The same icons as the web immersion list.
+const STATUS_ICONS: Record<StatusFilter, LucideIcon> = {
+  reading: Play,
+  completed: CircleCheck,
+  paused: Clock,
+  dropped: Ban,
+  planning: Star,
+  none: Circle,
+};
+
+/** The chosen values of a stored set, or `fallback`. Old options kept one value, or "all". */
+function storedSet<T extends string>(list: unknown, single: unknown, allowed: readonly T[]): T[] {
+  if (Array.isArray(list)) return allowed.filter((value) => list.includes(value));
+  if (allowed.includes(single as T)) return [single as T];
+  return [...allowed];
+}
+
 function storedOptions(): Options {
-  const fallback: Options = { view: 'grid', sort: 'mostRead', descending: true, status: 'all', type: 'all' };
+  const fallback: Options = { view: 'grid', sort: 'mostRead', descending: true, statuses: [...STATUS_FILTERS], types: [...LIBRARY_TYPES] };
   try {
-    const raw = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? 'null') as Partial<Options> | null;
+    const raw = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? 'null') as (Partial<Options> & { status?: unknown; type?: unknown }) | null;
     const legacy = localStorage.getItem(LEGACY_VIEW_KEY) === 'list' ? 'list' : 'grid';
     return {
       view: raw?.view === 'list' || raw?.view === 'grid' ? raw.view : legacy,
       sort: LIBRARY_SORTS.includes(raw?.sort as LibrarySort) ? (raw!.sort as LibrarySort) : fallback.sort,
       descending: typeof raw?.descending === 'boolean' ? raw.descending : fallback.descending,
-      status: STATUS_FILTERS.includes(raw?.status as StatusFilter) ? (raw!.status as StatusFilter) : fallback.status,
-      type: raw?.type === 'vn' || raw?.type === 'game' ? raw.type : 'all',
+      statuses: storedSet(raw?.statuses, raw?.status, STATUS_FILTERS),
+      types: storedSet(raw?.types, raw?.type, LIBRARY_TYPES),
     };
   } catch {
     return fallback;
@@ -131,15 +173,34 @@ export default function LibraryScreen() {
     [apps.data, progress.data, nowExe],
   );
   const shown = useMemo(
-    () => sortCards(filterCards(cards, { text: search, type: options.type, status: options.status }), options.sort, options.descending),
+    () => sortCards(filterCards(cards, { text: search, types: options.types, statuses: options.statuses }), options.sort, options.descending),
     [cards, search, options],
   );
   const summary = librarySummary(shown);
   const hasFigures = Boolean(progress.data);
   const clearFilters = () => {
     setSearch('');
-    update({ type: 'all', status: 'all' });
+    update({ types: [...LIBRARY_TYPES], statuses: [...STATUS_FILTERS] });
   };
+
+  const typeLabel = options.types.length === 0
+    ? t('filter.noTypes')
+    : options.types.length === LIBRARY_TYPES.length
+      ? t('filter.allTypes')
+      : options.types.length === 1
+        ? t(`common:logType.${options.types[0]}`)
+        : t('filter.typesCount', { count: options.types.length });
+  const TypeIcon = options.types.length === 1 ? Gamepad2 : Filter;
+  const statusLabel = t('filter.statusLabel', {
+    status: options.statuses.length === 0
+      ? t('filter.noStatuses')
+      : options.statuses.length === STATUS_FILTERS.length
+        ? t('filter.allStatuses')
+        : options.statuses.length === 1
+          ? t(`filter.statuses.${options.statuses[0]}`)
+          : t('filter.statusesCount', { count: options.statuses.length }),
+  });
+  const StatusIcon = options.statuses.length === 1 ? STATUS_ICONS[options.statuses[0]] : CircleCheck;
 
   return (
     <Page
@@ -152,56 +213,91 @@ export default function LibraryScreen() {
         </Button>
       }
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="join" role="group" aria-label={t('sort.label')}>
-          {LIBRARY_SORTS.map((sort) => (
+      <div className="surface p-4">
+        <label className="input w-full">
+          <Search className="h-4 w-4 opacity-70" />
+          <input
+            type="search"
+            className="grow"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t('filter.search')}
+            aria-label={t('filter.search')}
+          />
+        </label>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <MultiSelectDropdown
+            ariaLabel={t('filter.type')}
+            label={<><TypeIcon className="h-4 w-4 shrink-0" />{typeLabel}</>}
+            value={options.types}
+            onChange={(types) => update({ types: types as LibraryType[] })}
+            options={LIBRARY_TYPES.map((type) => ({
+              value: type,
+              checkboxColor: MEDIA_TYPE_COLORS[type],
+              label: (
+                <span className="flex items-center gap-3">
+                  <Gamepad2 aria-hidden="true" className={`h-4 w-4 shrink-0 ${MEDIA_TYPE_CLASSES[type].color}`} />
+                  {t(`common:logType.${type}`)}
+                </span>
+              ),
+            }))}
+            selectAllLabel={t('filter.selectAll')}
+            selectNoneLabel={t('filter.selectNone')}
+          />
+          <MultiSelectDropdown
+            ariaLabel={t('filter.status')}
+            label={<><StatusIcon className="h-4 w-4 shrink-0" />{statusLabel}</>}
+            value={options.statuses}
+            onChange={(statuses) => update({ statuses: statuses as StatusFilter[] })}
+            options={STATUS_FILTERS.map((status) => {
+              const Icon = STATUS_ICONS[status];
+              return {
+                value: status,
+                label: (
+                  <span className="flex items-center gap-3">
+                    <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    {t(`filter.statuses.${status}`)}
+                  </span>
+                ),
+              };
+            })}
+            selectAllLabel={t('filter.selectAll')}
+            selectNoneLabel={t('filter.selectNone')}
+          />
+          <div className="flex items-center gap-1">
+            <SingleSelectDropdown
+              ariaLabel={t('sort.label')}
+              label={<><ListFilter className="h-4 w-4 shrink-0" />{t('sort.current', { sort: t(`sort.${options.sort}`) })}</>}
+              value={options.sort}
+              onChange={(sort) => update({ sort: sort as LibrarySort })}
+              options={LIBRARY_SORTS.map((sort) => ({ value: sort, label: t(`sort.${sort}`) }))}
+            />
             <button
-              key={sort}
               type="button"
-              className={options.sort === sort ? 'join-item btn btn-primary btn-sm' : 'join-item btn btn-outline btn-sm'}
-              aria-pressed={options.sort === sort}
-              onClick={() => update({ sort })}
+              className="btn btn-outline btn-sm btn-square"
+              aria-label={options.descending ? t('sort.descending') : t('sort.ascending')}
+              title={options.descending ? t('sort.descending') : t('sort.ascending')}
+              onClick={() => update({ descending: !options.descending })}
             >
-              {t(`sort.${sort}`)}
+              {options.descending ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
             </button>
-          ))}
-          <button
-            type="button"
-            className="join-item btn btn-outline btn-sm btn-square"
-            aria-label={options.descending ? t('sort.descending') : t('sort.ascending')}
-            title={options.descending ? t('sort.descending') : t('sort.ascending')}
-            onClick={() => update({ descending: !options.descending })}
-          >
-            {options.descending ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
-          </button>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="input input-sm min-w-40">
-            <Search className="h-4 w-4 opacity-60" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('filter.search')} aria-label={t('filter.search')} />
-          </label>
-          <select className="select select-sm w-auto" aria-label={t('filter.type')} value={options.type} onChange={(event) => update({ type: event.target.value as TypeFilter })}>
-            <option value="all">{t('filter.all')}</option>
-            <option value="vn">{t('common:logType.vn')}</option>
-            <option value="game">{t('common:logType.game')}</option>
-          </select>
-          <select className="select select-sm w-auto" aria-label={t('filter.status')} value={options.status} onChange={(event) => update({ status: event.target.value as StatusFilter })}>
-            {STATUS_FILTERS.map((status) => <option key={status} value={status}>{t(`filter.statuses.${status}`)}</option>)}
-          </select>
-          <div className="join">
-            <button type="button" className={`join-item btn btn-sm ${options.view === 'grid' ? 'btn-active' : ''}`} aria-label={t('view.grid')} aria-pressed={options.view === 'grid'} onClick={() => update({ view: 'grid' })}><Grid2X2 className="h-4 w-4" /></button>
-            <button type="button" className={`join-item btn btn-sm ${options.view === 'list' ? 'btn-active' : ''}`} aria-label={t('view.list')} aria-pressed={options.view === 'list'} onClick={() => update({ view: 'list' })}><List className="h-4 w-4" /></button>
+          </div>
+          <div className="join ml-auto">
+            <button type="button" className={options.view === 'grid' ? 'join-item btn btn-primary btn-sm' : 'join-item btn btn-outline btn-sm'} aria-label={t('view.grid')} title={t('view.grid')} aria-pressed={options.view === 'grid'} onClick={() => update({ view: 'grid' })}><Grid2X2 className="h-4 w-4" /></button>
+            <button type="button" className={options.view === 'list' ? 'join-item btn btn-primary btn-sm' : 'join-item btn btn-outline btn-sm'} aria-label={t('view.list')} title={t('view.list')} aria-pressed={options.view === 'list'} onClick={() => update({ view: 'list' })}><List className="h-4 w-4" /></button>
           </div>
         </div>
-      </div>
 
-      {apps.data && apps.data.length > 0 ? (
-        <p className="text-sm text-base-content/70">
-          {t('summary.works', { count: summary.count })}
-          {hasFigures ? <> · {t('summary.read', { time: formatMinutes(summary.minutes) })} · {t('summary.completed', { count: summary.completed })}</> : null}
-          {progress.data?.cached ? <> · {t('summary.cached')}</> : null}
-        </p>
-      ) : null}
+        {apps.data && apps.data.length > 0 ? (
+          <p className="mt-4 border-t border-base-300 pt-3 text-sm text-base-content/70">
+            {t('summary.showing', { shown: summary.count, total: apps.data.length })}
+            {search.trim() ? t('summary.showingFor', { query: search.trim() }) : null}
+            {hasFigures ? <> · {t('summary.read', { time: formatMinutes(summary.minutes) })} · {t('summary.completed', { count: summary.completed })}</> : null}
+            {progress.data?.cached ? <> · {t('summary.cached')}</> : null}
+          </p>
+        ) : null}
+      </div>
 
       {apps.isPending ? (
         <ul className={GRID} aria-busy="true" aria-label={t('common:loading')}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VnApp, WorkProgress } from './types';
-import { cardStatus, dayMarks, type DayMarks, filterCards, libraryCards, librarySummary, sortCards } from './library';
+import { cardStatus, dayMarks, type DayMarks, filterCards, libraryCards, librarySummary, sortCards, STATUS_FILTERS } from './library';
 
 const app = (exe: string, title: string, media_id: string, media_type = 'vn'): VnApp => ({
   exe, media_id, media_type, media_title: title, image: null, launch_path: null, hooker_path: null,
@@ -38,8 +38,9 @@ describe('library cards', () => {
   });
 
   it('filters by text, type and status, and sums the figures', () => {
-    expect(filterCards(cards, { text: 'game', type: 'vn', status: 'all' }).map((card) => card.app.exe)).toEqual(['n.exe']);
-    expect(filterCards(cards, { text: '', type: 'all', status: 'reading' }).map((card) => card.app.exe)).toEqual(['s.exe']);
+    expect(filterCards(cards, { text: 'game', types: ['vn'], statuses: STATUS_FILTERS }).map((card) => card.app.exe)).toEqual(['n.exe']);
+    expect(filterCards(cards, { text: '', types: ['vn', 'game'], statuses: ['reading'] }).map((card) => card.app.exe)).toEqual(['s.exe']);
+    expect(filterCards(cards, { text: '', types: [], statuses: STATUS_FILTERS })).toEqual([]);
     expect(librarySummary(cards)).toEqual({ count: 4, minutes: 450, completed: 1 });
   });
 });
