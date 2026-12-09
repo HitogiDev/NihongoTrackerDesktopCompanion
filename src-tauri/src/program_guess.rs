@@ -103,7 +103,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn path(text: &str) -> PathBuf {
-        PathBuf::from(text.replace('\\', std::path::MAIN_SEPARATOR_STR))
+        PathBuf::from(crate::test_paths::native_path(text))
     }
 
     #[test]

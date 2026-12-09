@@ -66,27 +66,31 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_paths::native_path;
 
     fn senren() -> SteamApp {
-        SteamApp { id: "1144400".into(), name: "Senren * Banka".into(), install_dir: PathBuf::from(r"C:\Steam\steamapps\common\SenrenBanka") }
+        SteamApp { id: "1144400".into(), name: "Senren * Banka".into(), install_dir: PathBuf::from(native_path(r"C:\Steam\steamapps\common\SenrenBanka")) }
     }
 
     #[test]
     fn a_normal_start_goes_through_steam_when_the_game_is_a_steam_game() {
-        let game = r"C:\Steam\steamapps\common\SenrenBanka\SenrenBanka.exe";
+        let game = native_path(r"C:\Steam\steamapps\common\SenrenBanka\SenrenBanka.exe");
+        let game = game.as_str();
         assert_eq!(plan(Some(game), None, None, None, |_| Some(senren()), |_| true), Ok(Launch::Url("steam://rungameid/1144400".into())));
         assert_eq!(plan(Some(game), None, None, None, |_| None, |_| true), Ok(Launch::Direct(PathBuf::from(game))));
     }
 
     #[test]
     fn a_locale_tool_wins_over_steam_and_receives_the_game() {
-        let game = r"C:\Games\Iroseka\iroseka.exe";
-        let launch = plan(Some(game), Some(LOCALE_EMULATOR), Some(r"C:\Tools\LE\LEProc.exe"), None, |_| Some(senren()), |_| true).unwrap();
+        let game = native_path(r"C:\Games\Iroseka\iroseka.exe");
+        let game = game.as_str();
+        let tool = native_path(r"C:\Tools\LE\LEProc.exe");
+        let launch = plan(Some(game), Some(LOCALE_EMULATOR), Some(tool.as_str()), None, |_| Some(senren()), |_| true).unwrap();
         assert_eq!(
             launch,
-            Launch::Tool { program: PathBuf::from(r"C:\Tools\LE\LEProc.exe"), args: vec![game.into()], dir: PathBuf::from(r"C:\Games\Iroseka") }
+            Launch::Tool { program: PathBuf::from(&tool), args: vec![game.into()], dir: PathBuf::from(native_path(r"C:\Games\Iroseka")) }
         );
-        let Launch::Tool { args, .. } = plan(Some(game), Some(NTLEA), None, Some(r"C:\Tools\ntleas.exe"), |_| None, |_| true).unwrap() else {
+        let Launch::Tool { args, .. } = plan(Some(game), Some(NTLEA), None, Some(native_path(r"C:\Tools\ntleas.exe").as_str()), |_| None, |_| true).unwrap() else {
             panic!("NTLEA is a tool launch");
         };
         assert_eq!(args, vec![game.to_string(), "C932".into(), "L1041".into()]);
@@ -96,9 +100,11 @@ mod tests {
     fn missing_paths_are_reported() {
         assert_eq!(plan(None, None, None, None, |_| None, |_| true), Err("errors.programNotFound"));
         assert_eq!(plan(Some("  "), None, None, None, |_| None, |_| true), Err("errors.programNotFound"));
-        assert_eq!(plan(Some(r"C:\g.exe"), Some(LOCALE_EMULATOR), None, None, |_| None, |_| true), Err("errors.toolMissing"));
+        let game = native_path(r"C:\g.exe");
+        let game = game.as_str();
+        assert_eq!(plan(Some(game), Some(LOCALE_EMULATOR), None, None, |_| None, |_| true), Err("errors.toolMissing"));
         let only_game = |p: &Path| p.ends_with("g.exe");
-        assert_eq!(plan(Some(r"C:\g.exe"), Some(NTLEA), None, Some(r"C:\gone.exe"), |_| None, only_game), Err("errors.toolMissing"));
-        assert_eq!(plan(Some(r"C:\g.exe"), Some(NTLEA), None, Some(r"C:\t.exe"), |_| None, |_| false), Err("errors.programNotFound"));
+        assert_eq!(plan(Some(game), Some(NTLEA), None, Some(native_path(r"C:\gone.exe").as_str()), |_| None, only_game), Err("errors.toolMissing"));
+        assert_eq!(plan(Some(game), Some(NTLEA), None, Some(native_path(r"C:\t.exe").as_str()), |_| None, |_| false), Err("errors.programNotFound"));
     }
 }

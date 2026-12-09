@@ -8,7 +8,7 @@
 //! class adds points only when the executable or its folder already matched,
 //! because a generic class such as `SDL_app` alone proves nothing.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
@@ -120,6 +120,20 @@ pub fn folder_listing(exe_path: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The entry of `dir` with the lowercase name `name`. The listing is
+/// lowercase, and the file system can be case sensitive (Linux).
+fn on_disk(dir: &Path, name: &str) -> Option<PathBuf> {
+    let exact = dir.join(name);
+    if exact.exists() {
+        return Some(exact);
+    }
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().to_lowercase() == name)
+        .map(|entry| entry.path())
+}
+
 /// A rule that starts with `.` matches an extension. A rule with `/` names a
 /// file inside a folder, and a folder rule that starts with `_` matches the end
 /// of the folder name (`_data/` matches `Game_Data/`). Other rules match a
@@ -129,7 +143,7 @@ fn rule_matches(rule: &str, listing: &[String], dir: Option<&Path>) -> bool {
         let Some(dir) = dir else { return false };
         return listing.iter().any(|name| {
             let folder_ok = if folder.starts_with('_') { name.ends_with(folder) } else { name == folder };
-            folder_ok && dir.join(name).join(rest).exists()
+            folder_ok && on_disk(dir, name).is_some_and(|folder| folder.join(rest).exists())
         });
     }
     if rule.starts_with('.') {

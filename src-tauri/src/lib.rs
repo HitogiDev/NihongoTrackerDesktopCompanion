@@ -31,6 +31,8 @@ mod players;
 mod state;
 mod screenshots;
 mod steam;
+#[cfg(test)]
+mod test_paths;
 mod streak;
 mod sync;
 mod texthooker;
