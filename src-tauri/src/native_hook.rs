@@ -763,12 +763,22 @@ impl Launch {
     }
 }
 
+/// The first 4 KB of a file: enough for `system.reg`'s `#arch`, and the
+/// file can be megabytes long.
+#[cfg(target_os = "linux")]
+fn read_head(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(4096).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 #[cfg(target_os = "linux")]
 impl Launch {
     fn plan(target: &GameHookTarget) -> Result<Self, String> {
         let info = crate::platform::process_info(target.pid).ok_or("not-wine")?;
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let wine = crate::wine::target(&info, home.as_deref(), |path| path.exists())?;
+        let wine = crate::wine::target(&info, home.as_deref(), |path| path.exists(), read_head)?;
         let exe = wine.unix_path.as_deref().ok_or("wine-no-exe")?;
         Ok(Self { arch: executable_architecture(exe)?, wine })
     }

@@ -303,7 +303,8 @@ others will see.
 
 ## Development
 
-Requirements: Node 20+, stable Rust, CMake, and Ninja. On Windows, the WebView2
+Requirements: Node 20+, stable Rust, CMake 3.31 or newer (Hoshidicts needs it;
+Ubuntu 24.04 ships 3.28, `pip install cmake` gives a newer one), and Ninja. On Windows, the WebView2
 Runtime and the MSVC Build Tools. On Linux, the usual Tauri libraries
 (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`,
 `libxdo-dev`).
