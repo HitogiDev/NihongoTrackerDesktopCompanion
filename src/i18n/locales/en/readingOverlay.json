@@ -64,5 +64,21 @@
     "shadowBlur": "Shadow blur (px)",
     "preview": "Preview",
     "sample": "日本語の文章を読みます。"
+  },
+  "placement": {
+    "label": "Placement",
+    "floating": "In its own box",
+    "aligned": "Over the game’s text"
+  },
+  "appearance": {
+    "label": "Over the game’s text",
+    "transparent": "Invisible, only for lookups",
+    "visible": "Show the hooked text"
+  },
+  "pauseGame": "Pause the game while looking up a word",
+  "pauseGameHint": "Experimental. Freezes the game while the dictionary is open. Games with anti-cheat may close or ban for it.",
+  "meiki": {
+    "download": "Download meikiocr ({{size}})",
+    "downloading": "Downloading meikiocr…"
   }
 }

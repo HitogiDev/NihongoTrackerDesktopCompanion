@@ -20,6 +20,7 @@ import mangaReader from './mangaReader.json';
 import stats from './stats.json';
 import jiten from './jiten.json';
 import screenshots from './screenshots.json';
+import quickShot from './quickShot.json';
 
 export default {
   celebration,
@@ -34,6 +35,7 @@ export default {
   stats,
   jiten,
   screenshots,
+  quickShot,
   common,
   nav,
   dashboard,

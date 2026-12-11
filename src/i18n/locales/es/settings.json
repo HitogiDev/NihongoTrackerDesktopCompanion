@@ -198,7 +198,8 @@
       "screenshots": "Captura del juego en las frases minadas",
       "actionable_notifications": "Botón «Registrar» en el aviso de racha",
       "native_hook": "Hook nativo de juegos (LunaHook)",
-      "ctrl_shield": "Ctrl bloqueado a la VN con el ratón sobre el overlay de lectura"
+      "ctrl_shield": "Ctrl bloqueado a la VN con el ratón sobre el overlay de lectura",
+      "mouse_buttons": "Los botones del ratón ejecutan acciones con el juego en primer plano"
     },
     "missing": {
       "window_titles": "Aquí no se pueden leer los títulos de las ventanas.",
@@ -214,8 +215,9 @@
       "screenshots_linux": "La captura de ventanas necesita una sesión X11.",
       "screenshots_macos": "Necesita el permiso de grabación de pantalla.",
       "actionable_notifications": "El aviso aparece sin botón; abre el formulario desde la bandeja.",
-      "native_hook": "LunaHook se inyecta en procesos de Windows. Con Wine o Proton, ejecuta Textractor dentro del prefijo del juego y conéctalo por WebSocket.",
-      "ctrl_shield": "Solo Windows deja que el companion retenga una tecla antes de que llegue al juego, así que el Ctrl sobre el overlay le sigue llegando."
+      "native_hook": "LunaHook funciona con juegos de Windows: en Windows, o con Wine o Proton en Linux. Aquí, ejecuta Textractor y conéctalo por WebSocket.",
+      "ctrl_shield": "Solo Windows deja que el companion retenga una tecla antes de que llegue al juego, así que el Ctrl sobre el overlay le sigue llegando.",
+      "mouse_buttons": "Solo Windows deja que el companion retenga un botón del ratón antes de que llegue al juego."
     },
     "screenRecordingHint": "macOS oculta los títulos de las ventanas de otras apps hasta que permites la grabación de pantalla en Ajustes del Sistema → Privacidad y seguridad. Reinicia el companion después de concederla.",
     "screenRecordingAction": "Pedir acceso"
@@ -230,6 +232,36 @@
     "confirmTitle": "¿Restaurar esta copia?",
     "confirmBody": "Todo lo guardado en local se sustituye por la copia y la app se reinicia. Los logs que esperan en la cola también se sustituyen. La base de datos actual se guarda como companion.before-restore.sqlite3 en la carpeta de datos de la app.",
     "confirm": "Restaurar y reiniciar"
+  },
+  "lineExport": {
+    "title": "Líneas leídas",
+    "export": "Exportar líneas",
+    "exported": "{{count, number}} líneas guardadas en {{path}}",
+    "badType": "Elige un archivo .csv o .json."
+  },
+  "diagnostics": {
+    "title": "Diagnóstico",
+    "copy": "Copiar informe",
+    "save": "Guardar paquete",
+    "copied": "Informe copiado",
+    "saved": "Guardado en {{path}}",
+    "hint": "Se quitan las claves, los tokens, los correos y tu nombre de usuario."
+  },
+  "mouse": {
+    "title": "Botones del ratón",
+    "buttons": {
+      "middle": "Botón central",
+      "back": "Botón atrás",
+      "forward": "Botón adelante"
+    },
+    "actions": {
+      "none": "Nada",
+      "screenshot": "Hacer una captura",
+      "quick_shot": "Quick Shot (leer una caja con OCR)",
+      "mine_latest": "Minar la última línea",
+      "toggle_overlay": "Mostrar u ocultar el overlay de lectura",
+      "overlay_interaction": "Alternar el clic a través del overlay"
+    }
   },
   "sections": {
     "label": "Secciones de ajustes",

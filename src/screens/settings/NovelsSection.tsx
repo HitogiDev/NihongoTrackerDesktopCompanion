@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { open as openFile } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Download, ExternalLink, FolderOpen, Search, X } from 'lucide-react';
+import { MouseBindingsSettings } from '../../components/MouseBindingsSettings';
 import { NativeHookTextFilters } from '../../components/NativeHookTextFilters';
+import { QuickShotSettings } from '../../components/QuickShotSettings';
 import { Button } from '../../components/ui/Button';
 import { Field, Toggle } from '../../components/ui/Field';
 import { SectionTitle } from '../../components/ui/Page';
@@ -233,6 +235,8 @@ export function NovelsSection({ settings }: { settings: Settings }) {
         <LocaleTools settings={settings} />
       </div>
 
+      <QuickShotSettings settings={settings} />
+      <MouseBindingsSettings settings={settings} />
       <NativeHookTextFilters />
     </>
   );

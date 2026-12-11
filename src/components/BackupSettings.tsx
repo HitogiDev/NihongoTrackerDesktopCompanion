@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog';
-import { DatabaseBackup, Upload } from 'lucide-react';
+import { DatabaseBackup, FileText, Upload } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { ipc } from '../lib/ipc';
 import { toast } from '../store/useToastStore';
 
 const FILTERS = [{ name: 'SQLite', extensions: ['sqlite3', 'sqlite', 'db'] }];
+const LINE_FILTERS = [
+  { name: 'exSTATic (CSV)', extensions: ['csv'] },
+  { name: 'JSON', extensions: ['json'] },
+];
 
 /**
  * Settings → App: copy the local database out, or replace it with a copy. A
@@ -28,6 +32,22 @@ export function BackupSettings() {
       toast.success(t('backup.exported', { path }));
     } catch (cause) {
       toast.error(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportLines = async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const path = await saveFile({ defaultPath: `nihongotracker-lines-${day}.csv`, filters: LINE_FILTERS });
+    if (!path) return;
+    setBusy(true);
+    try {
+      const count = await ipc.exportLines(path);
+      toast.success(t('lineExport.exported', { count, path }));
+    } catch (cause) {
+      const message = String(cause);
+      toast.error(message.startsWith('settings:') ? t(message) : message);
     } finally {
       setBusy(false);
     }
@@ -66,6 +86,13 @@ export function BackupSettings() {
         <Button size="sm" appearance="outline" disabled={busy} onClick={() => void pickRestore()}>
           <Upload className="h-4 w-4" />
           {t('backup.restore')}
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-t border-base-content/10 p-3">
+        <p className="min-w-0 flex-1 font-medium">{t('lineExport.title')}</p>
+        <Button size="sm" appearance="outline" disabled={busy} onClick={() => void exportLines()}>
+          <FileText className="h-4 w-4" />
+          {t('lineExport.export')}
         </Button>
       </div>
 

@@ -12,6 +12,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Activity,
   BarChart2,
+  Contact,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -72,6 +73,7 @@ interface TopBarProps {
   onDeleteLast: () => void;
   onUndo: () => void;
   onOpenStats: () => void;
+  onOpenCharacters: () => void;
   onToggleSettings: () => void;
   onOpenSessions: () => void;
 }
@@ -83,7 +85,7 @@ export function TopBar({
   nativeHook, nativeSession, nativeSelected, nativeInput, changingInput, inputSourceError,
   autoPausedByUser, isTimerActive, canUndo, roomConnected, roomMembers,
   onChangeInputSource, onOpenHookPicker, onToggleTimer, onResetTimer, onEditTimer,
-  onDeleteLast, onUndo, onOpenStats, onToggleSettings, onOpenSessions,
+  onDeleteLast, onUndo, onOpenStats, onOpenCharacters, onToggleSettings, onOpenSessions,
 }: TopBarProps) {
   const { t } = useTranslation(['texthooker', 'common']);
   const navigate = useNavigate();
@@ -348,6 +350,16 @@ export function TopBar({
           title={t('topbar.undo')}
         >
           <Undo2 className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCharacters}
+          className={topbarIconBtnClass}
+          title={t('characters.title')}
+          aria-label={t('characters.title')}
+        >
+          <Contact className="w-4 h-4" />
         </button>
 
         <button

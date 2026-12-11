@@ -10,6 +10,8 @@ pub fn saved_hook_error(lang: &str, code: &str) -> Option<&'static str> {
         (_, "saved-hook-invalid") => Some("The saved hook code is invalid."),
         ("es", "saved-hook-restore-failed") => Some("LunaHook no pudo restaurar el hook guardado. Selecciona de nuevo un hook de diálogo."),
         (_, "saved-hook-restore-failed") => Some("LunaHook could not restore the saved hook. Choose a dialogue hook again."),
+        ("es", "wine-process-not-found") => Some("El juego no aparece entre los programas de su prefix de Wine."),
+        (_, "wine-process-not-found") => Some("The game isn't among the programs of its Wine prefix."),
         _ => None,
     }
 }

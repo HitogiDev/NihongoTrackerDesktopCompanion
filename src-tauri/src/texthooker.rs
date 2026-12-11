@@ -152,6 +152,8 @@ pub enum IngestSource<'a> {
     Socket,
     Clipboard,
     NativeHook { content_id: &'a str },
+    /// A box of the game window read by Quick Shot: a whole line on screen.
+    Ocr,
 }
 
 fn destination<'a>(source: IngestSource<'a>, visible: &'a str) -> &'a str {
@@ -183,16 +185,28 @@ pub async fn ingest(app: &AppHandle, text: &str, source: IngestSource<'_>) {
     // the socket as often as through LunaHook. A work in the library can turn it
     // on or off for itself; the global setting covers everything else.
     let filter_chinese = state.db.chinese_filter_for(&content_id).unwrap_or(settings.texthooker_filter_chinese);
-    let filtered = if filter_chinese { crate::text_filters::drop_chinese(&filtered) } else { filtered };
-    let text = filtered.as_str();
-    if text.is_empty() || (matches!(source, IngestSource::NativeHook { .. }) && count_japanese(text) == 0) {
+    // A game that types its text out sends every frame; a pause longer than the hooker waits
+    // sends the rest of the line apart. Only hooked text: a copy or a read box is never a frame.
+    let typed = matches!(source, IngestSource::Socket | IngestSource::NativeHook { .. });
+    let (replaces, pieces) = if typed { split_typewriter(&state, &content_id, &filtered) } else { (None, vec![filtered]) };
+    // Each piece with the line it carries on, if any (only the first can).
+    let pieces: Vec<(Option<String>, String)> = pieces
+        .into_iter()
+        .enumerate()
+        .map(|(index, piece)| {
+            let piece = if filter_chinese { crate::text_filters::drop_chinese(&piece) } else { piece };
+            (if index == 0 { replaces.clone() } else { None }, piece)
+        })
+        .filter(|(_, piece)| keeps(piece, source))
+        .collect();
+    if pieces.is_empty() {
         return;
     }
     let timer_active = if matches!(source, IngestSource::NativeHook { .. }) {
         let tracker = state.tracker.read().await;
         let Some(session) = tracker.vn.as_ref().filter(|session| session.content_id == content_id) else { return };
         session.counting
-    } else if source == IngestSource::Socket {
+    } else if matches!(source, IngestSource::Socket | IngestSource::Ocr) {
         state.tracker.read().await.vn.as_ref()
             .filter(|session| session.content_id == content_id)
             .map(|session| session.counting)
@@ -201,7 +215,7 @@ pub async fn ingest(app: &AppHandle, text: &str, source: IngestSource<'_>) {
         state.hooker_timer_active.load(Ordering::Acquire)
     };
     let allowed_while_paused = match source {
-        IngestSource::Socket | IngestSource::NativeHook { .. } => settings.texthooker_allow_line_during_pause,
+        IngestSource::Socket | IngestSource::Ocr | IngestSource::NativeHook { .. } => settings.texthooker_allow_line_during_pause,
         IngestSource::Clipboard => settings.texthooker_allow_clipboard_during_pause,
     };
     if !timer_active && !allowed_while_paused {
@@ -210,7 +224,7 @@ pub async fn ingest(app: &AppHandle, text: &str, source: IngestSource<'_>) {
 
     // Autostart: the first line of a sitting can start the clock for you.
     let autostart = match source {
-        IngestSource::Socket | IngestSource::NativeHook { .. } => settings.texthooker_autostart_by_line,
+        IngestSource::Socket | IngestSource::Ocr | IngestSource::NativeHook { .. } => settings.texthooker_autostart_by_line,
         IngestSource::Clipboard => settings.texthooker_autostart_by_clipboard,
     };
     if !timer_active && autostart && !matches!(source, IngestSource::NativeHook { .. }) {
@@ -218,34 +232,73 @@ pub async fn ingest(app: &AppHandle, text: &str, source: IngestSource<'_>) {
         let _ = app.emit(EVT_TIMER, json!({ "active": true }));
     }
 
-    // Last, so a line refused for another reason does not hide its copies.
-    if settings.texthooker_skip_echoes && crate::line_echoes::is_echo(&content_id, text) {
-        return;
-    }
-
-    let line = TextLine {
-        id: uuid::Uuid::new_v4().to_string(),
-        content_id: content_id.clone(),
-        text: text.to_string(),
-        chars: count_japanese(text),
-        created_at: crate::db::now_iso(),
-        synced: false,
-    };
-
-    if state.db.insert_line(&line).unwrap_or(false) {
-        crate::reading_overlay::accept_line(app, &line);
-        if matches!(source, IngestSource::NativeHook { .. }) {
-            crate::native_bridge::publish_line(app, &line).await;
+    for (replaces, text) in pieces {
+        // Last, so a line refused for another reason does not hide its copies. A line that
+        // carries on the one before is that line, not its copy.
+        if replaces.is_none() && settings.texthooker_skip_echoes && crate::line_echoes::is_echo(&content_id, &text) {
+            continue;
         }
-        let (lines, chars) = state.db.text_totals(&content_id);
-        let _ = app.emit(
-            EVT_LINE,
-            json!({
-                "line": line,
-                "totals": { "lines": lines, "chars": chars },
-            }),
-        );
+        if let Some(old) = replaces.as_deref() {
+            if state.db.delete_line(old).is_err() {
+                continue;
+            }
+        }
+
+        let line = TextLine {
+            id: uuid::Uuid::new_v4().to_string(),
+            content_id: content_id.clone(),
+            chars: count_japanese(&text),
+            text,
+            created_at: crate::db::now_iso(),
+            synced: false,
+        };
+
+        if state.db.insert_line(&line).unwrap_or(false) {
+            crate::reading_overlay::accept_line(app, &line);
+            if matches!(source, IngestSource::NativeHook { .. }) {
+                crate::native_bridge::publish_line(app, &line).await;
+            }
+            let (lines, chars) = state.db.text_totals(&content_id);
+            let _ = app.emit(
+                EVT_LINE,
+                json!({
+                    "line": line,
+                    "replaces": replaces,
+                    "totals": { "lines": lines, "chars": chars },
+                }),
+            );
+        }
     }
+}
+
+/// How long after a line a piece that carries it on still replaces it.
+const CARRY_ON_WITHIN: chrono::Duration = chrono::Duration::seconds(5);
+
+/// The sentences of a hooked piece ([`crate::hook_text::typewriter_lines`]), and the id of the
+/// line stored just before when the first one carries it on: that line was a typewriter stopped
+/// part way, and the new one replaces it. A line already sent to the server stays as it is.
+fn split_typewriter(state: &AppState, content_id: &str, text: &str) -> (Option<String>, Vec<String>) {
+    let recent = state.db.latest_line(content_id).ok().flatten().filter(|line| {
+        !line.synced
+            && chrono::DateTime::parse_from_rfc3339(&line.created_at)
+                .is_ok_and(|at| chrono::Utc::now().signed_duration_since(at) <= CARRY_ON_WITHIN)
+    });
+    if let Some(before) = recent {
+        if let Some(lines) = crate::hook_text::typewriter_lines_after(&before.text, text) {
+            return (Some(before.id), lines);
+        }
+    }
+    (None, crate::hook_text::typewriter_lines(text))
+}
+
+/// Whether a cleaned piece is still a line worth storing: not empty, Japanese when it came from
+/// the game's own hook or its screen, and, from a hook, not longer than a game shows at once (a
+/// backlog or a skipped scene sent as one). A copied paragraph or a box the reader drew is the
+/// reader's choice and stays.
+fn keeps(text: &str, source: IngestSource<'_>) -> bool {
+    !text.is_empty()
+        && !(matches!(source, IngestSource::NativeHook { .. } | IngestSource::Ocr) && count_japanese(text) == 0)
+        && (matches!(source, IngestSource::Clipboard | IngestSource::Ocr) || text.chars().count() <= crate::hook_text::MAX_LINE_CHARS)
 }
 
 /// Watch the clipboard for Japanese text.

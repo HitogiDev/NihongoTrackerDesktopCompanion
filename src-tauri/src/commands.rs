@@ -64,6 +64,8 @@ pub async fn save_settings(
     let topmost_changed = previous_overlay.always_on_top != settings.reading_overlay.always_on_top;
     let screenshot_shortcut_changed = previous.screenshot_shortcut != settings.screenshot_shortcut;
     let previous_screenshot_shortcut = previous.screenshot_shortcut.clone();
+    let quick_shot_shortcut_changed = previous.quick_shot_shortcut != settings.quick_shot_shortcut;
+    let previous_quick_shot_shortcut = previous.quick_shot_shortcut.clone();
     state.db.save_settings(&settings).map_err(err)?;
     // Suggestions turned on, or a new key: the loop looks again now.
     state.manga.suggest_wake.notify_one();
@@ -187,6 +189,13 @@ pub async fn save_settings(
         state.db.save_settings(&settings).map_err(err)?;
         *state.settings.write().await = settings.clone();
         crate::screenshots::apply_shortcut(&app, &settings.screenshot_shortcut);
+    }
+    if quick_shot_shortcut_changed && !crate::quick_shot::apply_shortcut(&app, &settings.quick_shot_shortcut) {
+        shortcut_failed = true;
+        settings.quick_shot_shortcut = previous_quick_shot_shortcut;
+        state.db.save_settings(&settings).map_err(err)?;
+        *state.settings.write().await = settings.clone();
+        crate::quick_shot::apply_shortcut(&app, &settings.quick_shot_shortcut);
     }
     if topmost_changed {
         for label in [crate::reading_overlay::LABEL, crate::reading_overlay::POPUP_LABEL,
@@ -537,6 +546,21 @@ pub async fn retry_outbox(app: AppHandle, state: State<'_, AppState>, id: String
 #[tauri::command]
 pub async fn export_database(state: State<'_, AppState>, path: String) -> CmdResult<()> {
     state.db.export_to(std::path::Path::new(&path)).map_err(err)
+}
+
+/// Write every hooked line to `path`: exSTATic's CSV for `.csv`, JSON for `.json`.
+/// Returns how many lines went out.
+#[tauri::command]
+pub async fn export_lines(app: AppHandle, path: String) -> CmdResult<usize> {
+    let target = std::path::PathBuf::from(&path);
+    let format = crate::line_export::Format::for_path(&target).ok_or("settings:lineExport.badType")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let lines = app.state::<AppState>().db.export_lines().map_err(err)?;
+        std::fs::write(&target, crate::line_export::render(&lines, format)).map_err(err)?;
+        Ok(lines.len())
+    })
+    .await
+    .map_err(err)?
 }
 
 /// Replace the local database with a backup and restart, so every loop and
@@ -964,6 +988,15 @@ pub async fn select_native_hook(
     state.db.set_native_hook_code(&exe, &hook_code).map_err(err)
 }
 
+/// Forgets the thread saved for a game: the hook offers every thread again.
+#[tauri::command]
+pub async fn forget_native_hook(app: AppHandle, state: State<'_, AppState>, exe: String) -> CmdResult<()> {
+    state.db.clear_native_hook_code(&exe).map_err(err)?;
+    state.game_hook.forget_hook(&exe);
+    crate::reading_overlay::sync_hook(&app, &state.game_hook.status());
+    Ok(())
+}
+
 #[tauri::command]
 pub fn launch_program(path: String) -> CmdResult<()> {
     let path = std::path::PathBuf::from(path.trim());
@@ -972,22 +1005,34 @@ pub fn launch_program(path: String) -> CmdResult<()> {
     // A macOS app is a folder (`Novel.app`); everything else must be a file.
     let is_app_bundle = cfg!(target_os = "macos") && path.is_dir() && has_extension(&["app"]);
     if !path.is_file() && !is_app_bundle { return Err("errors.programNotFound".into()); }
+    // A game runs in its own folder, as from its icon: many engines read
+    // their files and write their saves relative to the working directory,
+    // which would otherwise be the app's.
+    let spawn = |mut command: std::process::Command| {
+        if let Some(dir) = path.parent().filter(|dir| dir.is_dir()) {
+            command.current_dir(dir);
+        }
+        command.spawn()
+    };
     #[cfg(windows)]
     let result = {
-        if has_extension(&["bat", "cmd"]) { std::process::Command::new("cmd").args(["/C", path.to_string_lossy().as_ref()]).spawn() }
-        else { std::process::Command::new(&path).spawn() }
+        if has_extension(&["bat", "cmd"]) {
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/C", path.to_string_lossy().as_ref()]);
+            spawn(command)
+        } else { spawn(std::process::Command::new(&path)) }
     };
     // `open` launches bundles the way Finder does (and keeps them out of our
     // process group).
     #[cfg(target_os = "macos")]
     let result = if is_app_bundle { std::process::Command::new("open").arg(&path).spawn() }
-        else { std::process::Command::new(&path).spawn() };
+        else { spawn(std::process::Command::new(&path)) };
     // Desktop entries describe how to start the program rather than being it.
     #[cfg(target_os = "linux")]
     let result = if has_extension(&["desktop"]) { std::process::Command::new("gio").arg("launch").arg(&path).spawn() }
-        else { std::process::Command::new(&path).spawn() };
+        else { spawn(std::process::Command::new(&path)) };
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    let result = std::process::Command::new(&path).spawn();
+    let result = spawn(std::process::Command::new(&path));
     result.map(|_| ()).map_err(err)
 }
 
@@ -2338,12 +2383,16 @@ async fn chosen_models(state: &AppState) -> crate::manga::ocr::assets::Models {
 }
 
 /// Downloads the runtime and the chosen built-in engine's models (the user
-/// has just agreed to, in the consent dialog). Progress on
+/// has just agreed to, in the consent dialog), or meikiocr's when `engine`
+/// says so (the aligned reading overlay). Progress on
 /// `manga://ocr-progress`.
 #[tauri::command]
-pub async fn manga_ocr_install(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn manga_ocr_install(app: AppHandle, state: State<'_, AppState>, engine: Option<crate::manga::ocr::OcrEngine>) -> CmdResult<()> {
     let ocr = ocr_of(&state)?;
-    let models = chosen_models(&state).await;
+    let models = match engine {
+        Some(crate::manga::ocr::OcrEngine::Meiki) => crate::manga::ocr::assets::Models::Meiki,
+        _ => chosen_models(&state).await,
+    };
     if crate::manga::ocr::assets::runtime().is_none() {
         return Err("unsupported".into());
     }
@@ -2960,6 +3009,31 @@ pub async fn screenshot_image(state: State<'_, AppState>, id: String, full: bool
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+/// The characters of a visual novel (from NihongoTracker) and the user's notes for any work.
+#[tauri::command]
+pub async fn work_characters(state: State<'_, AppState>, content_id: String) -> CmdResult<crate::characters::WorkCharacters> {
+    let client = state.client().await;
+    Ok(crate::characters::for_work(&client, &state.db, &content_id).await)
+}
+
+#[tauri::command]
+pub fn save_notebook_entry(state: State<'_, AppState>, entry: crate::characters::NotebookEntry) -> CmdResult<Vec<crate::characters::NotebookEntry>> {
+    let mut entry = entry;
+    entry.name = entry.name.trim().to_string();
+    entry.reading = entry.reading.trim().to_string();
+    if entry.name.is_empty() || entry.content_id.is_empty() {
+        return Err("texthooker:characters.errors.name".into());
+    }
+    state.db.save_notebook_entry(&entry).map_err(err)?;
+    state.db.notebook_entries(&entry.content_id).map_err(err)
+}
+
+#[tauri::command]
+pub fn delete_notebook_entry(state: State<'_, AppState>, id: i64, content_id: String) -> CmdResult<Vec<crate::characters::NotebookEntry>> {
+    state.db.delete_notebook_entry(id).map_err(err)?;
+    state.db.notebook_entries(&content_id).map_err(err)
+}
+
 #[tauri::command]
 pub fn delete_screenshot(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let Some(shot) = state.db.get_screenshot(&id).map_err(err)? else { return Ok(()) };
@@ -2996,4 +3070,49 @@ pub fn whats_new(app: AppHandle) -> Option<crate::updater::WhatsNew> {
 #[tauri::command]
 pub fn dismiss_whats_new(app: AppHandle) {
     crate::updater::dismiss_whats_new(&app)
+}
+
+/// A summary of the system and the app's state for a bug report, with keys,
+/// tokens, emails and the user's name taken out.
+#[tauri::command]
+pub async fn debug_report(app: AppHandle) -> CmdResult<String> {
+    Ok(crate::diagnostics::report(&app).await)
+}
+
+/// The report and the log, zipped at the path the user chose.
+#[tauri::command]
+pub async fn debug_bundle_save(app: AppHandle, path: String) -> CmdResult<()> {
+    let report = crate::diagnostics::report(&app).await;
+    tauri::async_runtime::spawn_blocking(move || crate::diagnostics::save_bundle(&report, std::path::Path::new(&path)))
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn quick_shot_start(app: AppHandle) -> CmdResult<()> {
+    crate::quick_shot::start(&app).await
+}
+
+#[tauri::command]
+pub async fn quick_shot_image() -> CmdResult<Option<String>> {
+    tauri::async_runtime::spawn_blocking(crate::quick_shot::image_data_url).await.map_err(err)
+}
+
+/// Reads `[x1, y1, x2, y2]` of the capture, in its pixels.
+#[tauri::command]
+pub async fn quick_shot_read(app: AppHandle, bbox: [f64; 4]) -> CmdResult<String> {
+    crate::quick_shot::read(&app, bbox).await
+}
+
+#[tauri::command]
+pub fn quick_shot_close(app: AppHandle) {
+    crate::quick_shot::close(&app);
+}
+
+/// Where the aligned reading overlay has something to hover, in its window's
+/// physical pixels; the rest of the window lets the mouse through to the game.
+#[tauri::command]
+pub fn reading_overlay_hit_areas(app: AppHandle, areas: Vec<[f64; 4]>) {
+    crate::reading_overlay::set_hit_areas(&app, areas);
 }

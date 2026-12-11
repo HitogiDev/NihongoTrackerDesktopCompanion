@@ -198,7 +198,8 @@
       "screenshots": "Game screenshot on mined sentences",
       "actionable_notifications": "“Log now” button on the streak reminder",
       "native_hook": "Native game hook (LunaHook)",
-      "ctrl_shield": "Ctrl kept from the VN while the mouse is over the reading overlay"
+      "ctrl_shield": "Ctrl kept from the VN while the mouse is over the reading overlay",
+      "mouse_buttons": "Mouse buttons run actions while the game is in front"
     },
     "missing": {
       "window_titles": "Window titles cannot be read here.",
@@ -214,8 +215,9 @@
       "screenshots_linux": "Window capture needs an X11 session.",
       "screenshots_macos": "Needs the Screen Recording permission.",
       "actionable_notifications": "The reminder appears without a button; open the log form from the tray.",
-      "native_hook": "LunaHook injects into Windows processes. With Wine or Proton, run Textractor inside the game’s prefix and connect it over WebSocket.",
-      "ctrl_shield": "Only Windows lets the companion hold a key back from the game, so Ctrl over the overlay still reaches it."
+      "native_hook": "LunaHook works with Windows games: on Windows, or under Wine or Proton on Linux. Here, run Textractor and connect it over WebSocket.",
+      "ctrl_shield": "Only Windows lets the companion hold a key back from the game, so Ctrl over the overlay still reaches it.",
+      "mouse_buttons": "Only Windows lets the companion hold a mouse button back from the game."
     },
     "screenRecordingHint": "macOS hides other apps’ window titles until you allow Screen Recording in System Settings → Privacy & Security. Restart the companion after granting it.",
     "screenRecordingAction": "Request access"
@@ -230,6 +232,36 @@
     "confirmTitle": "Restore this backup?",
     "confirmBody": "Everything stored locally is replaced with the backup and the app restarts. Logs still waiting in the queue are replaced too. The current database is kept as companion.before-restore.sqlite3 in the app data folder.",
     "confirm": "Restore and restart"
+  },
+  "lineExport": {
+    "title": "Lines read",
+    "export": "Export lines",
+    "exported": "{{count, number}} lines saved to {{path}}",
+    "badType": "Choose a .csv or .json file."
+  },
+  "diagnostics": {
+    "title": "Diagnostics",
+    "copy": "Copy report",
+    "save": "Save bundle",
+    "copied": "Report copied",
+    "saved": "Saved to {{path}}",
+    "hint": "Keys, tokens, emails and your user name are removed."
+  },
+  "mouse": {
+    "title": "Mouse buttons",
+    "buttons": {
+      "middle": "Middle button",
+      "back": "Back button",
+      "forward": "Forward button"
+    },
+    "actions": {
+      "none": "Nothing",
+      "screenshot": "Take a screenshot",
+      "quick_shot": "Quick Shot (read a box with OCR)",
+      "mine_latest": "Mine the last line",
+      "toggle_overlay": "Show or hide the reading overlay",
+      "overlay_interaction": "Toggle overlay click-through"
+    }
   },
   "sections": {
     "label": "Settings sections",

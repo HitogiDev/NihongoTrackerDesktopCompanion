@@ -5,6 +5,8 @@
 import type { AnimeSession } from './bindings/AnimeSession';
 import type { BlacklistEntry } from './bindings/BlacklistEntry';
 import type { Capabilities } from './bindings/Capabilities';
+import type { MouseAction } from './bindings/MouseAction';
+import type { MouseBindings } from './bindings/MouseBindings';
 import type { DictionaryEntry } from './bindings/DictionaryEntry';
 import type { DownloadProgress } from './bindings/DownloadProgress';
 import type { DictionaryLookupResponse } from './bindings/DictionaryLookupResponse';
@@ -71,6 +73,14 @@ import type { TextLayerMode } from './bindings/TextLayerMode';
 import type { PageTransition } from './bindings/PageTransition';
 import type { ReadingOverlaySettings } from './bindings/ReadingOverlaySettings';
 import type { ReadingOverlayState } from './bindings/ReadingOverlayState';
+import type { NotebookEntry } from './bindings/NotebookEntry';
+import type { NotebookKind } from './bindings/NotebookKind';
+import type { VnCharacter } from './bindings/VnCharacter';
+import type { WorkCharacters } from './bindings/WorkCharacters';
+import type { AlignedPlacement } from './bindings/AlignedPlacement';
+import type { AlignedRow } from './bindings/AlignedRow';
+import type { OverlayAppearance } from './bindings/OverlayAppearance';
+import type { OverlayPlacement } from './bindings/OverlayPlacement';
 import type { Settings } from './bindings/Settings';
 import type { StreakStatus } from './bindings/StreakStatus';
 import type { TextLine } from './bindings/TextLine';
@@ -101,6 +111,8 @@ export type {
   ExtStatus,
   BlacklistEntry,
   Capabilities,
+  MouseAction,
+  MouseBindings,
   DictionaryEntry,
   DownloadProgress,
   DictionaryLookupResponse,
@@ -156,6 +168,14 @@ export type {
   PageTransition,
   ReadingOverlaySettings,
   ReadingOverlayState,
+  NotebookEntry,
+  NotebookKind,
+  VnCharacter,
+  WorkCharacters,
+  AlignedPlacement,
+  AlignedRow,
+  OverlayAppearance,
+  OverlayPlacement,
   Settings,
   StreakStatus,
   TextLine,

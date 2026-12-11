@@ -46,6 +46,10 @@ pub struct OverlayState {
     pub reveal_controls: bool,
     pub popup: Option<Popup>,
     pub shortcut_errors: Vec<String>,
+    /// Laid over the game window (`placement: aligned`) instead of a box of its own.
+    pub aligned: bool,
+    /// Where the current line sits on the game's screen, when it was found there.
+    pub placement: Option<crate::overlay_align::Placement>,
 }
 
 #[derive(Default)]
@@ -64,6 +68,9 @@ pub struct Runtime {
     manual_show: bool,
     manual_seen_unfocused: bool,
     reveal_until: Option<Instant>,
+    /// Where the page has something to hover (aligned rows, the fallback box), in
+    /// the window's physical pixels: elsewhere the clicks go to the game.
+    hit_areas: Vec<[f64; 4]>,
 }
 
 impl Runtime {
@@ -77,6 +84,7 @@ impl Runtime {
         self.view.target = target;
         if !same_session {
             self.view.line = None;
+            self.view.placement = None;
             self.view.hook = None;
             self.view.popup = None;
             self.view.click_through = false;
@@ -198,6 +206,7 @@ pub fn accept_line(app: &AppHandle, line: &TextLine) {
     let mut overlay = runtime(app).lock().unwrap();
     if !overlay.view.target.as_ref().is_some_and(|target| accepts_line(target, line)) { return; }
     overlay.view.line = Some(line.clone());
+    overlay.view.placement = None;
     drop(overlay);
     publish(app);
 }
@@ -206,7 +215,106 @@ fn accepts_line(target: &Target, line: &TextLine) -> bool {
     target.content_id == line.content_id && line.created_at >= target.started_at
 }
 
+/// What the page can be hovered on, from the page itself (`reading_overlay_hit_areas`).
+pub fn set_hit_areas(app: &AppHandle, areas: Vec<[f64; 4]>) {
+    runtime(app).lock().unwrap().hit_areas = areas;
+}
+
+/// How often the aligner looks at the game window, and how often it reads a
+/// line that stays on screen again (the game may redraw it elsewhere).
+const ALIGN_TICK: Duration = Duration::from_millis(400);
+const ALIGN_REFRESH: Duration = Duration::from_secs(5);
+
+/// The aligned overlay: keeps the window over the game window and finds where
+/// the current line is drawn (capture → OCR lines → `overlay_align::place`).
+/// Never in the watcher's tick: the capture and the OCR run on blocking threads.
+fn spawn_aligner(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut bounds: Option<(i32, i32, u32, u32)> = None;
+        let mut read: Option<(String, Instant)> = None;
+        let mut warned = false;
+        loop {
+            tokio::time::sleep(ALIGN_TICK).await;
+            let settings = app.state::<AppState>().settings_snapshot().await;
+            let wanted = settings.reading_overlay.placement == crate::config::OverlayPlacement::Aligned
+                && crate::platform::capabilities().screenshots;
+            let (visible, pid, line, mode_changed) = {
+                let mut overlay = runtime(&app).lock().unwrap();
+                let changed = overlay.view.aligned != wanted;
+                if changed {
+                    overlay.view.aligned = wanted;
+                    overlay.view.placement = None;
+                    overlay.hit_areas.clear();
+                    // Back to a box: it goes where the user left it.
+                    overlay.placed = false;
+                }
+                (overlay.view.visible, overlay.view.target.as_ref().map(|t| t.pid), overlay.view.line.clone(), changed)
+            };
+            if mode_changed {
+                bounds = None;
+                read = None;
+                publish(&app);
+            }
+            let (true, true, Some(pid)) = (wanted, visible, pid) else { continue };
+            let Some(window) = app.get_webview_window(LABEL) else { continue };
+
+            let now = tauri::async_runtime::spawn_blocking(move || crate::platform::game_window_bounds(pid)).await.ok().flatten();
+            let moved = now.is_some() && now != bounds;
+            if let Some((x, y, width, height)) = now.filter(|_| moved) {
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+                let _ = window.set_size(PhysicalSize::new(width, height));
+                bounds = now;
+            }
+            let Some(line) = line else { continue };
+            let due = moved || read.as_ref().is_none_or(|(id, at)| *id != line.id || at.elapsed() >= ALIGN_REFRESH);
+            if !due { continue; }
+            read = Some((line.id.clone(), Instant::now()));
+
+            let Some(ocr) = app.state::<AppState>().manga.ocr() else { continue };
+            let usable = ocr.installed(crate::manga::ocr::assets::Models::Meiki)
+                || ocr.ready(settings.manga_ocr_engine, settings.manga_ocr_variant);
+            if !usable {
+                if !warned { log::info!("Aligned overlay: no OCR installed, the line stays in its box"); }
+                warned = true;
+                continue;
+            }
+            let handle = app.clone();
+            let placed = tauri::async_runtime::spawn_blocking(move || {
+                let shot = crate::platform::capture_game_window(pid)?;
+                let size = (shot.image.width(), shot.image.height());
+                let origin = (shot.x, shot.y);
+                let lines = ocr.recognize_lines(&handle, image::DynamicImage::ImageRgba8(shot.image))
+                    .map_err(|error| log::warn!("Aligned overlay OCR failed: {error}"))
+                    .ok()?;
+                Some((crate::overlay_align::place(&lines, &line.text, &line.id, size), origin, size))
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some((placement, (x, y), (width, height))) = placed else { continue };
+            // The capture is the truth: the window covers exactly what was read.
+            if bounds != Some((x, y, width, height)) {
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+                let _ = window.set_size(PhysicalSize::new(width, height));
+                bounds = Some((x, y, width, height));
+            }
+            let changed = {
+                let mut overlay = runtime(&app).lock().unwrap();
+                // A newer line came in meanwhile: this placement is for the old one.
+                if overlay.view.line.as_ref().map(|l| &l.id) != placement.as_ref().map(|p| &p.line_id) && placement.is_some() {
+                    false
+                } else if overlay.view.placement != placement {
+                    overlay.view.placement = placement;
+                    true
+                } else { false }
+            };
+            if changed { publish(&app); }
+        }
+    });
+}
+
 pub fn spawn(app: AppHandle) {
+    spawn_aligner(app.clone());
     let pointer_app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -226,6 +334,9 @@ pub fn spawn(app: AppHandle) {
                 }
             }
             refresh_visibility(&app);
+            if let Some(game) = game_to_pause(&app) {
+                crate::game_pause::reconcile(&app, game);
+            }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
     });
@@ -233,7 +344,7 @@ pub fn spawn(app: AppHandle) {
         loop {
             let (active, visible) = {
                 let overlay = runtime(&pointer_app).lock().unwrap();
-                (overlay.view.visible && (overlay.view.click_through || overlay.ignored_cursor), overlay.view.visible)
+                (overlay.view.visible && (overlay.view.click_through || overlay.ignored_cursor || overlay.view.aligned), overlay.view.visible)
             };
             if active { let _ = refresh_cursor_interaction(&pointer_app); }
             let shielded = visible && ctrl_shield_wanted(&pointer_app);
@@ -272,6 +383,19 @@ fn build_windows(app: &AppHandle, always_on_top: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The game to keep paused right now: the overlay's, while its dictionary
+/// popup is open and the user asked for it. `None` while the settings are
+/// being written: nothing changes that tick.
+fn game_to_pause(app: &AppHandle) -> Option<Option<u32>> {
+    let wanted = app.state::<AppState>().settings.try_read().ok()?.reading_overlay.pause_game_on_lookup;
+    if !wanted {
+        return Some(None);
+    }
+    let overlay = runtime(app).lock().unwrap();
+    let looking_up = overlay.view.visible && overlay.view.popup.as_ref().is_some_and(|popup| popup.mode == "dictionary");
+    Some(looking_up.then(|| overlay.view.target.as_ref().map(|target| target.pid)).flatten())
+}
+
 fn refresh_visibility(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return; };
     let foreground = crate::platform::foreground_window();
@@ -302,7 +426,8 @@ fn refresh_visibility(app: &AppHandle) {
         else if overlay.manual_seen_unfocused { overlay.manual_show = false; }
     }
     let visible = overlay.should_show(foreground.as_ref().filter(|_| game_focused).map(|fg| fg.pid), settings_focused || focus_pending, reader_focused, hide_when_unfocused);
-    let place = if visible && !overlay.placed { overlay.view.target.as_ref().map(|target| target.pid) } else { None };
+    // Aligned, the window follows the game instead (`spawn_aligner`).
+    let place = if visible && !overlay.placed && !overlay.view.aligned { overlay.view.target.as_ref().map(|target| target.pid) } else { None };
     let reveal_changed = overlay.refresh_reveal(Instant::now());
     let changed = visible != overlay.view.visible || (!visible && overlay.view.popup.is_some()) || reveal_changed;
     overlay.view.visible = visible;
@@ -347,7 +472,7 @@ fn place_overlay(app: &AppHandle, window: &tauri::WebviewWindow, pid: u32) {
 
 pub fn save_geometry(app: &AppHandle, label: &str) {
     if !matches!(label, LABEL | POPUP_LABEL) { return; }
-    if label == LABEL && !runtime(app).lock().unwrap().placed { return; }
+    if label == LABEL && { let overlay = runtime(app).lock().unwrap(); !overlay.placed || overlay.view.aligned } { return; }
     if label == POPUP_LABEL && !runtime(app).lock().unwrap().popup_placed { return; }
     let Some(window) = app.get_webview_window(label) else { return; };
     if let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size()) {
@@ -460,7 +585,15 @@ fn refresh_cursor_interaction(app: &AppHandle) -> Result<(), String> {
         window.inner_size().map_err(|e| e.to_string())?,
         window.scale_factor().map_err(|e| e.to_string())?,
     );
-    let ignore = view.click_through && !toolbar_hovered;
+    let mut ignore = view.click_through && !toolbar_hovered;
+    if view.aligned {
+        // Over the whole game: only what can be looked up takes the mouse.
+        let cursor = window.cursor_position().map_err(|e| e.to_string())?;
+        let origin = window.inner_position().map_err(|e| e.to_string())?;
+        let (x, y) = (cursor.x - f64::from(origin.x), cursor.y - f64::from(origin.y));
+        let over = runtime(app).lock().unwrap().hit_areas.iter().any(|a| x >= a[0] && y >= a[1] && x < a[2] && y < a[3]);
+        ignore = view.click_through || !over;
+    }
     let mut overlay = runtime(app).lock().unwrap();
     if overlay.view.click_through != view.click_through { return Ok(()); }
     if overlay.ignored_cursor != ignore {

@@ -1,5 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  NotebookEntry,
+  OcrEngine,
+  WorkCharacters,
   BlacklistEntry,
   Capabilities,
   UpdateInfo,
@@ -132,6 +135,13 @@ export const ipc = {
   retryOutbox: (id: string) => invoke<void>('retry_outbox', { id }),
   /** A full copy of the local database; it includes the API key. */
   exportDatabase: (path: string) => invoke<void>('export_database', { path }),
+  exportLines: (path: string) => invoke<number>('export_lines', { path }),
+  debugReport: () => invoke<string>('debug_report'),
+  debugBundleSave: (path: string) => invoke<void>('debug_bundle_save', { path }),
+  quickShotStart: () => invoke<void>('quick_shot_start'),
+  quickShotImage: () => invoke<string | null>('quick_shot_image'),
+  quickShotRead: (bbox: [number, number, number, number]) => invoke<string>('quick_shot_read', { bbox }),
+  quickShotClose: () => invoke<void>('quick_shot_close'),
   /** Replaces the local database and restarts; resolves only on failure. */
   restoreDatabase: (path: string) => invoke<void>('restore_database', { path }),
   /** Replace a queued or failed log and send it again. */
@@ -187,6 +197,9 @@ export const ipc = {
   /** Base64 PNG (`full`) or JPEG thumbnail. */
   screenshotImage: (id: string, full: boolean) => invoke<string>('screenshot_image', { id, full }),
   deleteScreenshot: (id: string) => invoke<void>('delete_screenshot', { id }),
+  workCharacters: (contentId: string) => invoke<WorkCharacters>('work_characters', { contentId }),
+  saveNotebookEntry: (entry: NotebookEntry) => invoke<NotebookEntry[]>('save_notebook_entry', { entry }),
+  deleteNotebookEntry: (id: number, contentId: string) => invoke<NotebookEntry[]>('delete_notebook_entry', { id, contentId }),
   exportImage: (path: string, data: string) => invoke<void>('export_image', { path, data }),
   discordTemplatePreview: (template: PresenceTemplate) =>
     invoke<FilledLines>('discord_template_preview', { template }),
@@ -214,6 +227,7 @@ export const ipc = {
   deleteVnApp: (exe: string) => invoke<VnApp[]>('delete_vn_app', { exe }),
   selectNativeHook: (exe: string, hookCode: string) =>
     invoke<void>('select_native_hook', { exe, hookCode }),
+  forgetNativeHook: (exe: string) => invoke<void>('forget_native_hook', { exe }),
   launchProgram: (path: string) => invoke<void>('launch_program', { path }),
   /** Play: the work's locale tool, Steam, or a direct start. */
   launchWork: (exe: string) => invoke<void>('launch_work', { exe }),
@@ -240,6 +254,7 @@ export const ipc = {
     invoke<TextLine[]>('hooker_lines', { contentId, limit }),
   hookerLatestLine: (contentId: string) => invoke<TextLine | null>('hooker_latest_line', { contentId }),
   readingOverlayState: () => invoke<ReadingOverlayState>('reading_overlay_state'),
+  readingOverlayHitAreas: (areas: number[][]) => invoke<void>('reading_overlay_hit_areas', { areas }),
   readingOverlayAction: (action: 'ready' | 'toggle' | 'show' | 'hide' | 'interaction' | 'close-popup' | 'settings', popup = false) =>
     invoke<void>('reading_overlay_action', { action, popup }),
   readingOverlayPopup: (mode: 'dictionary' | 'hooks', lineId: string | null, offset: number, x: number, y: number, vertical = false, anchor?: { top: number; bottom: number }) =>
@@ -378,7 +393,7 @@ export const ipc = {
   mangaOcrCancelVolume: (volumeId: string) => invoke<boolean>('manga_ocr_cancel_volume', { volumeId }),
   mangaOcrQueuedPages: (volumeId: string) => invoke<number[]>('manga_ocr_queued_pages', { volumeId }),
   /** Downloads the runtime and models, only after the consent dialog. Rejects with `unsupported` or `downloading`. */
-  mangaOcrInstall: () => invoke<void>('manga_ocr_install'),
+  mangaOcrInstall: (engine?: OcrEngine) => invoke<void>('manga_ocr_install', { engine: engine ?? null }),
   mangaOcrCancelInstall: () => invoke<boolean>('manga_ocr_cancel_install'),
   mangaOcrDelete: () => invoke<void>('manga_ocr_delete'),
   /** The text inside a box (image pixels) of a page, read before anything queued. */

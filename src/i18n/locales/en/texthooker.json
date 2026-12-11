@@ -188,7 +188,17 @@
     "unnamed": "Unnamed hook",
     "save": "Save hook",
     "saving": "Saving...",
-    "saveFailed": "Could not save the selected hook."
+    "saveFailed": "Could not save the selected hook.",
+    "wine": {
+      "notWine": "This game isn’t a Windows game running under Wine or Proton, so LunaHook can’t reach it.",
+      "flatpak": "Games inside a Flatpak (Bottles, Lutris or Steam from Flathub) can’t be hooked yet. Run Textractor in the game’s prefix and connect it over WebSocket.",
+      "container": "The game runs inside a container (Steam’s runtime) whose Wine isn’t reachable from here. Run Textractor in the game’s prefix and connect it over WebSocket.",
+      "noExe": "Couldn’t find the game’s executable in its Wine prefix.",
+      "noLauncher": "Couldn’t find the Wine that runs this game."
+    },
+    "forget": "Forget hook",
+    "forgetFailed": "Could not forget the hook.",
+    "autoPick": "With meikiocr, the thread is chosen by looking at the screen."
   },
   "deleteLine": "Delete line",
   "scrollToLatest": "Go to the latest line",
@@ -197,5 +207,26 @@
     "logged": "Session logged: {{minutes}} min, {{chars}} chars.",
     "openQueue": "Open Queue",
     "dismiss": "Dismiss"
+  },
+  "characters": {
+    "title": "Characters",
+    "notes": "Your notes",
+    "vndb": "From VNDB",
+    "kind": "Type",
+    "name": "Name",
+    "reading": "Reading",
+    "note": "Note",
+    "add": "Add",
+    "save": "Save",
+    "edit": "Edit",
+    "delete": "Delete",
+    "kinds": {
+      "person": "Person",
+      "place": "Place",
+      "thing": "Thing"
+    },
+    "errors": {
+      "name": "Write a name."
+    }
   }
 }

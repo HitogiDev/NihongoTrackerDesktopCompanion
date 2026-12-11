@@ -49,4 +49,8 @@ needs_screen_recording: boolean,
  * Ctrl can be kept from the game while the cursor is over the reading
  * overlay (a novel skips text while Ctrl is held).
  */
-ctrl_shield: boolean, };
+ctrl_shield: boolean, 
+/**
+ * The middle and side mouse buttons can run actions while the game is in front.
+ */
+mouse_buttons: boolean, };

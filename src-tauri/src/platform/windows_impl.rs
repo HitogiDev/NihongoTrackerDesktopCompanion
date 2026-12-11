@@ -22,6 +22,7 @@ pub fn capabilities() -> Capabilities {
         actionable_notifications: true,
         needs_screen_recording: false,
         ctrl_shield: true,
+        mouse_buttons: true,
     }
 }
 
@@ -143,6 +144,112 @@ mod ctrl_shield {
 
 pub fn shield_ctrl(armed: bool, blocking: bool) {
     ctrl_shield::shield(armed, blocking);
+}
+
+// ── Mouse buttons ──────────────────────────────────────────────────────
+//
+// The same kind of hook as the Ctrl shield, for the mouse: installed only
+// while a button has an action, and it does no work inside the hook beyond
+// handing the press to a channel.
+
+mod mouse_buttons {
+    use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+    use std::sync::Mutex;
+
+    use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GetForegroundWindow, GetMessageW, PeekMessageW, PostThreadMessageW,
+        SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, HHOOK, LLMHF_INJECTED, MSG,
+        MSLLHOOKSTRUCT, PM_NOREMOVE, WH_MOUSE_LL, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_QUIT,
+        WM_XBUTTONDOWN, WM_XBUTTONUP,
+    };
+
+    use crate::platform::{MouseButton, MOUSE_SINK};
+
+    static MASK: AtomicU8 = AtomicU8::new(0);
+    static PID: AtomicU32 = AtomicU32::new(0);
+    /// Buttons whose press was kept from the game: their release is kept too.
+    static SWALLOWED: AtomicU8 = AtomicU8::new(0);
+    static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+
+    pub fn watch(mask: u8, pid: u32) {
+        let armed = mask != 0 && pid != 0;
+        MASK.store(if armed { mask } else { 0 }, Ordering::Release);
+        PID.store(pid, Ordering::Release);
+        let mut thread = THREAD.lock().unwrap_or_else(|poison| poison.into_inner());
+        match (armed, *thread) {
+            (true, None) => *thread = start(),
+            (false, Some(id)) => {
+                unsafe { let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)); }
+                *thread = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn start() -> Option<u32> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new().name("mouse-buttons".into()).spawn(move || unsafe {
+            let mut msg = MSG::default();
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            let module = GetModuleHandleW(None).map(HINSTANCE::from).unwrap_or_default();
+            let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(hook_proc), module, 0) else {
+                log::warn!("Could not install the mouse button hook");
+                let _ = tx.send(None);
+                return;
+            };
+            let _ = tx.send(Some(GetCurrentThreadId()));
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            let _ = UnhookWindowsHookEx(hook);
+            SWALLOWED.store(0, Ordering::Release);
+        }).ok()?;
+        rx.recv().ok().flatten()
+    }
+
+    fn button(message: u32, data: u32) -> Option<(MouseButton, bool)> {
+        let xbutton = |data: u32| match data >> 16 {
+            1 => Some(MouseButton::Back),
+            2 => Some(MouseButton::Forward),
+            _ => None,
+        };
+        match message {
+            WM_MBUTTONDOWN => Some((MouseButton::Middle, true)),
+            WM_MBUTTONUP => Some((MouseButton::Middle, false)),
+            WM_XBUTTONDOWN => xbutton(data).map(|b| (b, true)),
+            WM_XBUTTONUP => xbutton(data).map(|b| (b, false)),
+            _ => None,
+        }
+    }
+
+    unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+            let injected = info.flags & LLMHF_INJECTED != 0;
+            if let Some((button, down)) = button(wparam.0 as u32, info.mouseData).filter(|_| !injected) {
+                let bit = button.bit();
+                if down {
+                    let ours = MASK.load(Ordering::Acquire) & bit != 0
+                        && super::window_pid(GetForegroundWindow()) == PID.load(Ordering::Acquire);
+                    if ours {
+                        SWALLOWED.fetch_or(bit, Ordering::AcqRel);
+                        if let Some(sink) = MOUSE_SINK.lock().ok().and_then(|sink| sink.clone()) {
+                            let _ = sink.send(button);
+                        }
+                        return LRESULT(1);
+                    }
+                } else if SWALLOWED.fetch_and(!bit, Ordering::AcqRel) & bit != 0 {
+                    return LRESULT(1);
+                }
+            }
+        }
+        CallNextHookEx(HHOOK::default(), code, wparam, lparam)
+    }
+}
+
+pub fn watch_mouse_buttons(mask: u8, pid: u32) {
+    mouse_buttons::watch(mask, pid);
 }
 
 /// A child process with no window of its own: `java.exe` is a console
@@ -279,4 +386,43 @@ pub fn steam_roots() -> Vec<std::path::PathBuf> {
     .collect();
     roots.dedup_by(|a, b| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()));
     roots
+}
+
+pub fn process_identity(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let ok = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user).is_ok();
+        let _ = CloseHandle(handle);
+        ok.then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtSuspendProcess(process: windows::Win32::Foundation::HANDLE) -> i32;
+    fn NtResumeProcess(process: windows::Win32::Foundation::HANDLE) -> i32;
+}
+
+/// Opens `pid` only to suspend or resume it. A protected or elevated process
+/// refuses the handle, and so is never touched.
+fn with_suspend_handle(pid: u32, call: unsafe extern "system" fn(windows::Win32::Foundation::HANDLE) -> i32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME};
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_SUSPEND_RESUME, false, pid) else { return false };
+        let status = call(handle);
+        let _ = CloseHandle(handle);
+        status >= 0
+    }
+}
+
+pub fn suspend_process(pid: u32) -> bool {
+    with_suspend_handle(pid, NtSuspendProcess)
+}
+
+pub fn resume_process(pid: u32) -> bool {
+    with_suspend_handle(pid, NtResumeProcess)
 }

@@ -159,6 +159,101 @@ Cada webview es un proceso de renderizado, así que solo existen cuando hacen fa
   se pulsa otra tecla con un Ctrl tragado, es un atajo (Ctrl+Shift+I): se
   reinyectan el Ctrl y la tecla con `SendInput` y ese Ctrl deja de tragarse.
   En Linux y macOS es un no-op (`Capabilities::ctrl_shield`).
+- **Botones del ratón** (`Settings::mouse_bindings`, Ajustes → Novelas):
+  central, atrás y adelante pueden hacer una captura, minar la última línea,
+  mostrar el overlay o alternar su clic a través. `platform::watch_mouse_buttons`
+  lo arma el tick con la máscara de botones asignados y el pid de la VN; en
+  Windows es un `WH_MOUSE_LL` en su hilo (como el escudo de Ctrl), instalado
+  solo con algún botón asignado y una VN en marcha. Un botón asignado se traga
+  (pulsación y suelta) solo si el juego tiene el foco; el hook solo manda el
+  botón a un canal y `mouse_bindings.rs` ejecuta la acción. Linux y macOS:
+  no-op (`Capabilities::mouse_buttons`).
+- **Quick Shot** (`quick_shot.rs`, ventana `quick-shot`): lee con OCR una caja
+  de la ventana del juego, para lo que el hook no lee. Se abre con
+  `quick_shot_shortcut` (registrado con `screenshots::register_shortcut`) o un
+  botón del ratón. `platform::capture_game_window(pid)` captura la VN en curso
+  (o la ventana con foco) sin pasar por disco y dice dónde está; la ventana,
+  sin bordes y encima de todo, se pone sobre el juego con la **captura
+  congelada** (`quick_shot_image`, JPEG), así la caja va en píxeles de la
+  captura y no hay que casar coordenadas de pantalla. Rust recorta y lee con
+  el motor de los ajustes (`Service::recognize_image`, `Work::Image`, prioridad
+  de caja dibujada; owocr también), manda el texto a `texthooker::ingest` como
+  `IngestSource::Ocr` (filtros de siempre, sin máquina de escribir ni límite
+  de longitud) y cierra la ventana de verdad. Esc o clic derecho la cierran.
+- **Overlay alineado** (`reading_overlay.placement = aligned`, `appearance`
+  transparent | visible; solo donde hay capturas, no en Wayland). La ventana
+  del overlay cubre la del juego y el texto hookeado se pinta encima del suyo.
+  `spawn_aligner` (cada 400 ms, fuera del tick) sigue la ventana
+  (`platform::game_window_bounds`, la misma que `capture_game_window`) y,
+  con cada línea nueva, al moverse o cada 5 s, captura, pide las líneas al OCR
+  (`Service::recognize_lines`, `Work::Lines`: **meikiocr si está instalado**,
+  que da la caja de cada carácter (`meiki::Engine::recognize_screen`, `kept`);
+  si no, el motor elegido, con los caracteres repartidos por igual en cada
+  línea, `ScreenLine::even`) y `overlay_align::place` (puro, con tests; idea de
+  kimochi) busca la línea: LCS sin puntuación ni espacios, líneas con ≥ 60 %
+  de sus caracteres en la línea hookeada y ≥ 60 % de ella cubierta, en orden de
+  lectura; cada fila recibe paso y comienzo por medianas (`fit`).
+  `OverlayState.placement` (filas en píxeles de la captura = físicos de la
+  ventana, con su `offset` UTF-16 en la línea) viaja en el estado; sin
+  coincidencia la línea sale en una caja abajo. La página mide lo que se puede
+  señalar (`data-hit`) y lo manda (`reading_overlay_hit_areas`): fuera de eso
+  la ventana deja pasar el ratón al juego. Transparente: texto `transparent`
+  sobre un fondo con alfa mínimo (con alfa 0 algunos sistemas dejan pasar el
+  ratón). `alignedRowStyle` (puro, con tests) convierte el paso en
+  `font-size` + `letter-spacing`. Alineado no hay barra ni geometría guardada.
+- **Elegir el hilo del hook mirando la pantalla** (`hook_pick.rs`, puro y
+  con tests; idea de kimochi). Mientras el juego no tiene hook elegido,
+  `native_hook` recuerda la última línea de cada hilo (`Picker`, por
+  `generation`). Cuando dos o más hablaron en los últimos 3 s, como mucho cada
+  2 s, captura el juego, lo lee con `recognize_lines` (el mismo OCR que el
+  overlay alineado; sin OCR utilizable no hace nada) y `choose` se queda con el
+  hilo cuyo texto está en pantalla: LCS con ≥ 4 caracteres y ≥ 60 % del texto,
+  un hook de API del sistema (`is_generic_api_hook`: gdi32, DrawText…) y un
+  hilo con más de 4 líneas en 3 s puntúan menos. El elegido se guarda como una
+  elección manual (`select_hook` + `set_native_hook_code`) y su línea entra
+  en el texthooker; una elección del usuario siempre manda, porque solo se
+  busca sin ninguna. La clave del hilo ya era estable entre arranques (código
+  + `ctx2`; la dirección `ctx` solo en TYPEMOON).
+  "Olvidar hook" (`forget_native_hook`) borra la elección y vuelve a
+  buscar. Sin OCR utilizable, el panel de LunaHook ofrece descargar meikiocr
+  (`MeikiDownload`, `manga_ocr_install` con `engine: meiki`).
+- **Hook nativo** (`native_hook.rs` + el helper `native/game-hook/main.cpp`,
+  LunaHook en un proceso aparte). En Windows el helper recibe `--pid`. En
+  **Linux** el juego es de Windows bajo Wine o Proton y el helper (el mismo
+  `.exe`, compilado con MinGW por `scripts/build-native-game-hook.mjs`; paquete
+  `mingw-w64` en CI y release, recursos en `tauri.linux.conf.json`) corre
+  **dentro de su prefix**: `Launch::plan` lee `/proc` (`platform::process_info`)
+  y `wine::target` (puro, con tests; adaptado de kimochi) decide el `wine` del
+  propio juego (junto a su loader: `lib/wine/<arch>-unix` → `bin/wine`, o
+  `files/bin/wine` de Proton), su entorno (`WINE*`, `PROTON_*`,
+  `STEAM_COMPAT_*`, el `LD_LIBRARY_PATH` sin rutas del contenedor; sin el de una
+  AppImage) y el `.exe` en disco por `dosdevices`, del que sale la arquitectura.
+  Los pids de Wine no son los de Linux: el helper recibe `--image <nombre en
+  base64>` y busca el proceso con Toolhelp (hasta 5 s). Fuera en esta versión,
+  con un código que la UI traduce (`HELPER_ERRORS` en `NativeHookChoices`):
+  Flatpak (`wine-flatpak`) y un contenedor cuyo Wine o prefix no existen fuera
+  (`wine-container`). Lo demás (registros, elección de hilo, texthooker) es lo
+  mismo en los dos sistemas. Sin probar todavía con Proton bajo el runtime de
+  Steam.
+- **Pausar el juego al buscar** (`reading_overlay.pause_game_on_lookup`,
+  apagado por defecto, experimental; `game_pause.rs`, idea de kimochi).
+  Mientras el overlay está visible con el popup en modo `dictionary`, el
+  bucle de 150 ms (`game_to_pause` → `game_pause::reconcile`) pide pausar el
+  pid de la VN. **La app nunca suspende nada**: lo hace un guardián, el mismo
+  ejecutable con `--game-pause-guard <diario>` (`main.rs`), que habla por
+  stdin (`suspend <pid>`, `resume`, `beat`, `quit`) y reanuda: al pedírselo,
+  sin latido 3 s (la app manda uno por segundo), al cerrarse su stdin (la app
+  salió o murió), a los 10 min pase lo que pase y si entra en pánico. Antes de
+  suspender escribe `<pid> <inicio>` en `app_data_dir/game-pause.journal`; un
+  guardián nuevo reanuda lo que diga (al arrancar la app, `recover`, y cuando
+  la app ve que el suyo murió). Un pid se identifica con su hora de inicio
+  (`platform::process_identity`), así que uno reutilizado no se toca; nunca
+  0, 1, el guardián ni su padre (`may_suspend`). `platform::suspend_process`:
+  `NtSuspendProcess` en Windows (un proceso protegido o elevado niega el
+  handle), `SIGSTOP`/`SIGCONT` en Linux y macOS. Solo el proceso del juego,
+  no sus hijos ni el wineserver. La lógica del guardián es pura (`Guard`) y
+  tiene tests; probado en Windows contra un proceso real (suspender, latidos,
+  stdin cerrado, guardián matado y recuperado por el diario).
 - `window_chrome.rs`: barra de título con el tema de daisyUI y Mica tras la
   sidebar en Windows 11 (`data-vibrancy` en `<html>`; sin él no cambia nada).
 - Cada pantalla es un chunk (`React.lazy` en `App.tsx`): todas las ventanas
@@ -1167,8 +1262,9 @@ devuelve con `cached: true` sin conexión.
 elegida en la obra (`VnApp::launcher`: `le` o `ntlea`, rutas en
 `Settings::locale_emulator_path` y `ntlea_path`) gana a Steam; si no, un juego
 dentro de una biblioteca de Steam sale por `steam://rungameid/<id>`, y si no,
-`launch_program`. Los errores son claves de `library:errors.*` que la UI
-traduce. El selector solo aparece en Windows.
+`launch_program`, que arranca el programa **en su propia carpeta** (muchos
+motores leen sus archivos y escriben las partidas en la carpeta de trabajo).
+Los errores son claves de `library:errors.*` que la UI traduce. El selector solo aparece en Windows.
 
 El instalador no trae ninguna herramienta de idioma: las dos inyectan una DLL
 y los antivirus las marcan a menudo. `locale_tools.rs` busca `LEProc.exe` y
@@ -1226,6 +1322,56 @@ escribe PNG, JPEG o WebP en la ruta del diálogo de guardar, y
 `delete_screenshot` solo borra archivos dentro de `screenshots/`
 (`screenshots::owns`). No hay clips de vídeo: harían falta un codificador y
 ffmpeg.
+
+### Personajes y notas
+
+Los personajes de una VN (`mediaId` `v<n>`) salen de NihongoTracker, no
+de VNDB: `GET /api/vn-routes/media/:mediaId` (el mismo que usan las rutas)
+trae los que el backend copia del volcado de VNDB, con nombre, original,
+imagen e `isAdultImage` (difuminada, como las portadas adultas).
+`characters::parse` (puro, con test) deja fuera los de spoiler grave
+(`spoiler` 2). No hay alias. Caché de un día en `vn_characters` (JSON por
+VN); sin red, la copia vieja. Las notas propias
+(persona, lugar, cosa; nombre, lectura, nota) van en `notebook_entries` por
+`content_id`, para cualquier obra. `work_characters` devuelve las dos cosas
+(`characters.rs`); se editan en el panel Personajes del texthooker
+(`CharactersModal`).
+
+- `lib/nameMatch.ts` (puro, con tests) decide qué buscar: de los personajes
+  solo nombres en japonés de 2+ caracteres (el original sin espacio y sus
+  partes); una nota gana a un personaje con el mismo texto y una de un kanji
+  cuenta. `nameSpans` coge el más largo, sin solapes.
+- El resaltado es la **CSS Custom Highlight API** (`useNameHighlights`,
+  `::highlight(vn-name)` en `index.css`): no toca el DOM, así que convive con
+  `JitenText` y con los offsets de `textHitAtPoint`. Donde el webview no la
+  tiene, no hay subrayado. Va en las líneas del texthooker (`.th-line-text`)
+  y en el overlay de lectura (`[data-names]`).
+- Pasar el ratón sin Shift/Alt por un nombre abre `NameCard` a los 250 ms (el
+  diccionario es con Shift/Alt). Los manejadores de las líneas son
+  `useCallback`: `LineItem` está memoizado y la pantalla repinta cada segundo.
+
+### Exportar las líneas
+
+`export_lines` (Ajustes → Copias, `line_export.rs`, puro y con tests) escribe
+todas las líneas hookeadas (no los bloques de manga) según la extensión: `.csv`
+con las columnas de exSTATic (`uuid,given_identifier,name,line,time`; `uuid` es
+un UUID v5 del `content_id`, porque exSTATic agrupa por obra; `time` en segundos
+epoch con fracción) o `.json`. El identificador es el exe de la biblioteca y el
+nombre su título (o el de `text_state`); sin ellos, el `content_id`.
+
+### Diagnóstico
+
+`diagnostics.rs` es el `log::Log` de la app (instalado al principio de `run`):
+nuestro crate desde `info`, los demás desde `warn`, en un anillo de 300 líneas y
+en `app_log_dir/companion.log` (al pasar de 1 MB pasa a `companion.old.log`).
+**Cada línea se redacta antes de guardarse** (`redact`: claves, `Bearer`, JWT,
+credenciales y query de una URL, correos, el usuario en rutas y cadenas opacas
+largas; un hash hex se queda). `debug_report` (Ajustes → Avanzado) es Markdown:
+sistema, monitores, capacidades, hook, OCR, Jiten, ajustes y las últimas 50
+líneas. Los ajustes van por `settings_summary`: números y booleanos tal cual,
+texto solo "set"/"empty" salvo `SAFE_STRINGS`, y fuera cualquier campo con
+key/token/secret/password/auth en el nombre (hay un test).
+`debug_bundle_save` mete el informe y el log en un zip.
 
 ### Novedades tras actualizar y resumen semanal
 
@@ -1438,6 +1584,18 @@ equivocarse:
   conserva la frase japonesa corta que la encabece (夜。晚上。). Para medir un
   volcado real: el test `#[ignore]` `dumps_a_filtered_sample`
   (`NTDC_FILTER_SAMPLE`, `NTDC_FILTER_OUT`); no guardes el volcado en el repo.
+- `text_filters::normalize` limpia antes que nada lo que el motor deja y ningún
+  juego dibuja (portado de kimochi, GPL-3.0): `hook_text::strip_controls`,
+  `strip_markup` (etiquetas, ruby en todas sus formas, `{w}`, `[r]`, códigos de
+  RPG Maker), `translations::japanese_only` (líneas con sus traducciones, como
+  Senren＊Banka) y `collapse_repeated_sentences` (frases dibujadas varias veces;
+  va siempre, con el filtro de repeticiones apagado también). `rpgmaker.rs`
+  resuelve `\N[n]` con `data/Actors.json` en `native_hook` antes de limpiar.
+  En `ingest`, el texto hookeado (no el portapapeles) pasa por
+  `hook_text::typewriter_lines`: los fotogramas de un texto que se escribe letra
+  a letra dan su frase, y una pieza que continúa la última línea (sin sincronizar,
+  menos de 5 s) la **reemplaza** (`texthooker://line` lleva `replaces`). Una línea
+  hookeada de más de `MAX_LINE_CHARS` (300) es un backlog y se descarta.
 - Los códigos de motor que el hook arrastra (`$d`, `$w`, `$n` = salto de línea,
   con sus `＿`) se quitan siempre en `text_filters::normalize`, con o sin el
   filtro de chino. Un `$` seguido de una palabra o un número se queda.

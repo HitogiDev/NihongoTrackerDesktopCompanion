@@ -4,20 +4,29 @@ mod connection;
 mod config;
 mod db;
 mod detect;
+mod diagnostics;
 mod emulators;
 mod engines;
 mod dictionary;
 mod discord;
 mod fushi;
+mod hook_text;
 mod i18n;
 mod launcher;
 mod library_progress;
 mod line_echoes;
+mod line_export;
 mod locale_tools;
 mod jiten;
 mod local_stats;
 mod manga;
 mod mining;
+mod mouse_bindings;
+mod overlay_align;
+mod hook_pick;
+mod wine;
+mod characters;
+pub mod game_pause;
 mod mpv_config;
 mod native_hook;
 mod native_bridge;
@@ -43,7 +52,10 @@ mod updater;
 mod vn_routes;
 mod watcher;
 mod window_chrome;
+mod quick_shot;
 mod reading_overlay;
+mod rpgmaker;
+mod translations;
 
 use std::sync::Arc;
 
@@ -58,6 +70,7 @@ use crate::state::{AppState, HookerCommand, HookerState, TrackerSnapshot};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    diagnostics::install();
     platform::prepare_webview();
     let mut builder = tauri::Builder::default();
 
@@ -96,6 +109,11 @@ pub fn run() {
             manga::protocol::handle(ctx.app_handle(), request, responder);
         })
         .setup(|app| {
+            if let Ok(dir) = app.path().app_log_dir() {
+                diagnostics::set_log_dir(dir);
+            }
+            // A game a crashed run left paused is resumed first thing.
+            game_pause::recover(app.handle());
             let data_dir = app.path().app_data_dir()?;
             let db = Arc::new(Db::open(&data_dir.join("companion.sqlite3"))?);
             let dictionaries = Arc::new(DictionaryStore::open(data_dir.join("dictionaries")));
@@ -203,6 +221,8 @@ pub fn run() {
             build_tray(app.handle(), &settings.language)?;
             reading_overlay::apply_shortcuts(app.handle(), &settings);
             screenshots::apply_shortcut(app.handle(), &settings.screenshot_shortcut);
+            quick_shot::apply_shortcut(app.handle(), &settings.quick_shot_shortcut);
+            mouse_bindings::start(app.handle());
             reading_overlay::spawn(app.handle().clone());
 
             texthooker::spawn(app.handle().clone(), hooker_rx);
@@ -344,6 +364,14 @@ pub fn run() {
             commands::retry_outbox,
             commands::update_outbox,
             commands::export_database,
+            commands::export_lines,
+            commands::debug_report,
+            commands::debug_bundle_save,
+            commands::quick_shot_start,
+            commands::quick_shot_image,
+            commands::quick_shot_read,
+            commands::quick_shot_close,
+            commands::reading_overlay_hit_areas,
             commands::restore_database,
             commands::delete_outbox,
             commands::flush_outbox,
@@ -379,6 +407,9 @@ pub fn run() {
             commands::list_screenshots,
             commands::screenshot_image,
             commands::delete_screenshot,
+            commands::work_characters,
+            commands::save_notebook_entry,
+            commands::delete_notebook_entry,
             commands::export_image,
             commands::list_detected_works,
             commands::link_detected_work,
@@ -386,6 +417,7 @@ pub fn run() {
             commands::clear_ignored_detected_works,
             commands::delete_vn_app,
             commands::select_native_hook,
+            commands::forget_native_hook,
             commands::launch_program,
             commands::hooker_state,
             commands::hooker_connect,
@@ -529,6 +561,7 @@ pub fn run() {
                 }
                 discord::shutdown(app);
                 app.state::<AppState>().game_hook.shutdown();
+                game_pause::shutdown();
             }
             // Clicking the Dock icon. With "minimize to tray" the window is only
             // hidden (or never built), and macOS would otherwise do nothing.

@@ -14,6 +14,7 @@ const ROWS = [
   'actionable_notifications',
   'native_hook',
   'ctrl_shield',
+  'mouse_buttons',
 ] as const satisfies ReadonlyArray<keyof Capabilities>;
 
 /**

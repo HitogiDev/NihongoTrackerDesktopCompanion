@@ -75,17 +75,21 @@ pub fn capabilities() -> Capabilities {
         foreground: x11 && !wayland,
         idle: if wayland { super::dbus::compositor_idle_available() } else { screensaver },
         media_sessions: super::dbus::available(),
-        native_hook: false,
+        // Windows games under Wine or Proton (`wine.rs`).
+        native_hook: true,
         screenshots: x11 && !wayland,
         actionable_notifications: true,
         needs_screen_recording: false,
         // Keeping a key from the focused client needs an X grab, and Wayland
         // has no protocol for it.
         ctrl_shield: false,
+        mouse_buttons: false,
     }
 }
 
 pub fn shield_ctrl(_armed: bool, _blocking: bool) {}
+
+pub fn watch_mouse_buttons(_mask: u8, _pid: u32) {}
 
 /// A child process with no window of its own. Nothing to do here: only
 /// Windows opens a console for a console program.
@@ -185,11 +189,12 @@ pub fn game_window_center(pid: u32) -> Option<(f64, f64)> {
     })
 }
 
-/// Screenshot of the focused window, when it belongs to `pid`. Done with a
-/// plain `GetImage` instead of `xcap`, whose Linux backend links PipeWire and
-/// libxcb — two more system libraries for every Linux build.
-pub fn capture_window(pid: u32, _title: &str, path: &std::path::Path) -> bool {
-    let image = with_x11(|x| {
+/// Screenshot of the focused window, when it belongs to `pid`, and where it is
+/// on the screen. Done with a plain `GetImage` instead of `xcap`, whose Linux
+/// backend links PipeWire and libxcb — two more system libraries for every
+/// Linux build.
+pub fn capture_game_window(pid: u32) -> Option<super::WindowShot> {
+    with_x11(|x| {
         let window = active_window(x)?;
         if window_pid(x, window)? != pid {
             return None;
@@ -200,6 +205,7 @@ pub fn capture_window(pid: u32, _title: &str, path: &std::path::Path) -> bool {
         if geometry.depth < 24 {
             return None;
         }
+        let origin = x.conn.translate_coordinates(window, x.root, 0, 0).ok()?.reply().ok()?;
         let (width, height) = (geometry.width as u32, geometry.height as u32);
         let reply = x.conn
             .get_image(ImageFormat::Z_PIXMAP, window, 0, 0, geometry.width, geometry.height, u32::MAX)
@@ -207,9 +213,25 @@ pub fn capture_window(pid: u32, _title: &str, path: &std::path::Path) -> bool {
             .reply()
             .ok()?;
         let pixels: Vec<u8> = reply.data.chunks_exact(4).flat_map(|px| [px[2], px[1], px[0], 255]).collect();
-        image::RgbaImage::from_raw(width, height, pixels)
-    });
-    image.is_some_and(|image| image.save(path).is_ok())
+        let image = image::RgbaImage::from_raw(width, height, pixels)?;
+        Some(super::WindowShot { image, x: origin.dst_x as i32, y: origin.dst_y as i32 })
+    })
+}
+
+pub fn game_window_bounds(pid: u32) -> Option<(i32, i32, u32, u32)> {
+    with_x11(|x| {
+        let window = active_window(x)?;
+        if window_pid(x, window)? != pid {
+            return None;
+        }
+        let geometry = x.conn.get_geometry(window).ok()?.reply().ok()?;
+        let origin = x.conn.translate_coordinates(window, x.root, 0, 0).ok()?.reply().ok()?;
+        Some((origin.dst_x as i32, origin.dst_y as i32, geometry.width as u32, geometry.height as u32))
+    })
+}
+
+pub fn capture_window(pid: u32, _title: &str, path: &std::path::Path) -> bool {
+    capture_game_window(pid).is_some_and(|shot| shot.image.save(path).is_ok())
 }
 
 /// Milliseconds since the last input, or `None` when nobody will say.
@@ -247,4 +269,39 @@ pub fn steam_roots() -> Vec<std::path::PathBuf> {
     roots.sort();
     roots.dedup();
     roots
+}
+
+pub fn process_info(pid: u32) -> Option<super::ProcessInfo> {
+    let root = std::path::PathBuf::from(format!("/proc/{pid}"));
+    let split = |bytes: Vec<u8>| -> Vec<String> {
+        bytes.split(|&byte| byte == 0).filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned()).collect()
+    };
+    let environ = split(std::fs::read(root.join("environ")).ok()?);
+    let cmdline = split(std::fs::read(root.join("cmdline")).unwrap_or_default());
+    let exe = std::fs::read_link(root.join("exe")).ok();
+    let same_mounts = match (std::fs::read_link(root.join("ns/mnt")), std::fs::read_link("/proc/self/ns/mnt")) {
+        (Ok(theirs), Ok(ours)) => theirs == ours,
+        _ => true,
+    };
+    let flatpak = root.join("root/.flatpak-info").exists();
+    Some(super::ProcessInfo { exe, cmdline, environ, same_mounts, flatpak })
+}
+
+pub fn process_identity(pid: u32) -> Option<u64> {
+    super::proc_start_time(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+fn signal(pid: u32, signal: i32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else { return false };
+    // SAFETY: kill only sends a signal; pid > 1 is checked by the caller.
+    pid > 1 && unsafe { libc::kill(pid, signal) } == 0
+}
+
+pub fn suspend_process(pid: u32) -> bool {
+    signal(pid, libc::SIGSTOP)
+}
+
+pub fn resume_process(pid: u32) -> bool {
+    signal(pid, libc::SIGCONT)
 }

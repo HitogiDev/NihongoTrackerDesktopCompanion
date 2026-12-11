@@ -71,6 +71,8 @@ pub struct Capabilities {
     /// Ctrl can be kept from the game while the cursor is over the reading
     /// overlay (a novel skips text while Ctrl is held).
     pub ctrl_shield: bool,
+    /// The middle and side mouse buttons can run actions while the game is in front.
+    pub mouse_buttons: bool,
 }
 
 /// Where a Ctrl key is in the shield: what the game saw of its last press.
@@ -125,6 +127,38 @@ use stub as imp;
 /// any application. A no-op where `Capabilities::ctrl_shield` is false.
 pub use imp::{capabilities, foreground_window, game_window_center, idle_seconds, shield_ctrl, visible_windows};
 
+/// A mouse button that can run an action (`mouse_bindings.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Middle,
+    Back,
+    Forward,
+}
+
+impl MouseButton {
+    pub const fn bit(self) -> u8 {
+        match self {
+            Self::Middle => 1,
+            Self::Back => 2,
+            Self::Forward => 4,
+        }
+    }
+}
+
+/// Where the presses of the watched buttons go.
+pub(crate) static MOUSE_SINK: std::sync::Mutex<Option<std::sync::mpsc::Sender<MouseButton>>> = std::sync::Mutex::new(None);
+
+pub fn set_mouse_sink(sink: std::sync::mpsc::Sender<MouseButton>) {
+    *MOUSE_SINK.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(sink);
+}
+
+/// `watch_mouse_buttons(mask, pid)`: while `mask` has a button (`MouseButton::bit`)
+/// and `pid` is not 0, a press of that button while `pid` owns the foreground
+/// window is kept from the game and sent to [`set_mouse_sink`]'s channel. Cheap
+/// to call on every tick: nothing changes unless the arguments do. A no-op where
+/// `Capabilities::mouse_buttons` is false.
+pub use imp::watch_mouse_buttons;
+
 /// The folders where Steam is installed, for its app manifests (`steam.rs`).
 /// Empty when Steam is not found.
 pub use imp::steam_roots;
@@ -146,6 +180,91 @@ pub fn capture_window(pid: u32, title: &str, path: &std::path::Path) -> bool {
 }
 #[cfg(target_os = "linux")]
 pub use linux_impl::capture_window;
+
+/// A capture of a game window and where its top-left corner is on the screen,
+/// in physical pixels (the image is the window's size).
+pub struct WindowShot {
+    pub image: image::RgbaImage,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// The window of `pid` (the focused one, or its largest), captured without
+/// touching the disk: Quick Shot reads it. `None` when the platform cannot.
+#[cfg(any(windows, target_os = "macos"))]
+pub fn capture_game_window(pid: u32) -> Option<WindowShot> {
+    let window = game_window(pid)?;
+    let image = window.capture_image().ok()?;
+    Some(WindowShot { x: window.x().ok()?, y: window.y().ok()?, image })
+}
+
+/// Where the window `capture_game_window` would capture is on the screen:
+/// `(x, y, width, height)` in physical pixels. Cheaper than a capture, for
+/// following a window that moves.
+#[cfg(any(windows, target_os = "macos"))]
+pub fn game_window_bounds(pid: u32) -> Option<(i32, i32, u32, u32)> {
+    let window = game_window(pid)?;
+    Some((window.x().ok()?, window.y().ok()?, window.width().ok()?, window.height().ok()?))
+}
+
+/// The window of `pid` worth capturing: the focused one, or the largest.
+#[cfg(any(windows, target_os = "macos"))]
+fn game_window(pid: u32) -> Option<xcap::Window> {
+    xcap::Window::all().ok()?.into_iter()
+        .filter(|window| window.pid().ok() == Some(pid) && !window.is_minimized().unwrap_or(true))
+        .max_by_key(|window| (
+            window.is_focused().unwrap_or(false),
+            u64::from(window.width().unwrap_or(0)) * u64::from(window.height().unwrap_or(0)),
+        ))
+}
+#[cfg(target_os = "linux")]
+pub use linux_impl::{capture_game_window, game_window_bounds};
+
+/// What `/proc` says about a process, for running a program next to a Wine
+/// game (`wine::target`).
+#[derive(Debug, Clone, Default)]
+pub struct ProcessInfo {
+    pub exe: Option<std::path::PathBuf>,
+    pub cmdline: Vec<String>,
+    pub environ: Vec<String>,
+    /// Sees the same files as this app: not inside a Flatpak or the Steam
+    /// runtime's container, whose paths mean something else out here.
+    pub same_mounts: bool,
+    pub flatpak: bool,
+}
+
+/// `process_identity(pid)`: when `pid` started, in the platform's own unit,
+/// so a pid reused by another process is told apart (`game_pause`).
+/// `suspend_process` / `resume_process`: freeze and thaw all of its threads
+/// (`NtSuspendProcess` on Windows, `SIGSTOP`/`SIGCONT` elsewhere). Only the
+/// pause guard calls them. False where it isn't possible or allowed.
+pub use imp::{process_identity, resume_process, suspend_process};
+
+/// The start time in `/proc/<pid>/stat` (its 22nd field). The name before it
+/// is in parentheses and may hold spaces and parentheses itself.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn proc_start_time(stat: &str) -> Option<u64> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// `/proc/<pid>`, where there is one (Linux). `None` elsewhere, or when
+/// the process is gone or belongs to someone else.
+#[cfg(target_os = "linux")]
+pub use linux_impl::process_info;
+#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
+pub fn process_info(_pid: u32) -> Option<ProcessInfo> {
+    None
+}
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+pub fn capture_game_window(_pid: u32) -> Option<WindowShot> {
+    None
+}
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+pub fn game_window_bounds(_pid: u32) -> Option<(i32, i32, u32, u32)> {
+    None
+}
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn capture_window(_pid: u32, _title: &str, _path: &std::path::Path) -> bool {
     false
@@ -280,6 +399,13 @@ fn wine_executable(arg: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_time_is_read_past_an_odd_name() {
+        let stat = "4242 (game (1).exe) S 1 4242 4242 0 -1 4194560 1000 0 0 0 12 3 0 0 20 0 9 0 987654 123456 789";
+        assert_eq!(proc_start_time(stat), Some(987654));
+        assert_eq!(proc_start_time("garbage"), None);
+    }
 
     #[test]
     fn ctrl_presses_and_releases_go_the_same_way() {

@@ -188,7 +188,17 @@
     "unnamed": "Hook sin nombre",
     "save": "Guardar hook",
     "saving": "Guardando...",
-    "saveFailed": "No se pudo guardar el hook seleccionado."
+    "saveFailed": "No se pudo guardar el hook seleccionado.",
+    "wine": {
+      "notWine": "Este juego no es de Windows con Wine o Proton, así que LunaHook no llega a él.",
+      "flatpak": "Los juegos dentro de un Flatpak (Bottles, Lutris o Steam de Flathub) aún no se pueden hookear. Ejecuta Textractor en el prefix del juego y conéctalo por WebSocket.",
+      "container": "El juego corre dentro de un contenedor (el runtime de Steam) cuyo Wine no se alcanza desde aquí. Ejecuta Textractor en el prefix del juego y conéctalo por WebSocket.",
+      "noExe": "No se encontró el ejecutable del juego en su prefix de Wine.",
+      "noLauncher": "No se encontró el Wine que ejecuta este juego."
+    },
+    "forget": "Olvidar hook",
+    "forgetFailed": "No se pudo olvidar el hook.",
+    "autoPick": "Con meikiocr, el hilo se elige solo mirando la pantalla."
   },
   "deleteLine": "Borrar línea",
   "scrollToLatest": "Ir a la última línea",
@@ -197,5 +207,26 @@
     "logged": "Sesión registrada: {{minutes}} min, {{chars}} car.",
     "openQueue": "Abrir la Cola",
     "dismiss": "Cerrar"
+  },
+  "characters": {
+    "title": "Personajes",
+    "notes": "Tus notas",
+    "vndb": "De VNDB",
+    "kind": "Tipo",
+    "name": "Nombre",
+    "reading": "Lectura",
+    "note": "Nota",
+    "add": "Añadir",
+    "save": "Guardar",
+    "edit": "Editar",
+    "delete": "Borrar",
+    "kinds": {
+      "person": "Persona",
+      "place": "Lugar",
+      "thing": "Cosa"
+    },
+    "errors": {
+      "name": "Escribe un nombre."
+    }
   }
 }

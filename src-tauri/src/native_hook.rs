@@ -1,4 +1,5 @@
-//! Optional, Windows-only LunaHook bridge for registered games.
+//! Optional LunaHook bridge for registered games: Windows, and Windows games
+//! under Wine or Proton on Linux (the helper runs inside the game's prefix).
 //!
 //! The process injector is a separate helper executable so remote-process APIs
 //! and the injected hook engine stay out of the Tauri process. The helper emits
@@ -34,11 +35,42 @@ struct Inner {
     retry_after: Option<Instant>,
     generation: u64,
     websocket_session: Option<(String, u32)>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     active: Option<ActiveHook>,
+    #[cfg(any(windows, target_os = "linux"))]
+    picker: Picker,
 }
 
-#[cfg(windows)]
+/// What the threads said while no hook is chosen, so the screen can decide
+/// (`hook_pick`). Belongs to one helper run (`generation`).
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Default)]
+struct Picker {
+    generation: u64,
+    recent: std::collections::HashMap<String, Recent>,
+    tried_at: Option<Instant>,
+    busy: bool,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+struct Recent {
+    text: String,
+    at: Instant,
+    /// When each of its last lines came, for `bursty`.
+    arrivals: std::collections::VecDeque<Instant>,
+}
+
+/// Lines a thread said this recently count as what is on screen now.
+#[cfg(any(windows, target_os = "linux"))]
+const PICK_FRESH: Duration = Duration::from_secs(3);
+/// At most one capture and OCR this often.
+#[cfg(any(windows, target_os = "linux"))]
+const PICK_EVERY: Duration = Duration::from_secs(2);
+/// More lines than this within `PICK_FRESH` is not dialogue being read.
+#[cfg(any(windows, target_os = "linux"))]
+const PICK_BURST: usize = 4;
+
+#[cfg(any(windows, target_os = "linux"))]
 struct ActiveHook {
     pid: u32,
     content_id: String,
@@ -63,11 +95,10 @@ impl NativeGameHookManager {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn reconcile(&self, app: &AppHandle, target: Option<GameHookTarget>) {
         use std::io::BufReader;
-        use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
+        use std::process::Stdio;
 
         let mut inner = lock(&self.inner);
         inner.clear_source_if_changed(target.as_ref());
@@ -145,22 +176,14 @@ impl NativeGameHookManager {
         inner.failed_pid = None;
         inner.retry_after = None;
 
-        let Some(image_path) = target.image_path.as_deref() else {
-            set_error(
-                &mut inner,
-                &target,
-                "Windows did not provide the game's executable path.",
-            );
-            return;
-        };
-        let arch = match executable_architecture(image_path) {
-            Ok(arch) => arch,
+        let launch = match Launch::plan(&target) {
+            Ok(launch) => launch,
             Err(error) => {
                 set_error(&mut inner, &target, &error);
                 return;
             }
         };
-        let Some(helper) = helper_path(app, &arch) else {
+        let Some(helper) = helper_path(app, launch.arch) else {
             set_error(
                 &mut inner,
                 &target,
@@ -184,14 +207,11 @@ impl NativeGameHookManager {
             websocket_selected: false,
         };
 
-        let mut command = Command::new(helper);
+        let mut command = launch.command(&helper, target.pid);
         command
-            .arg("--pid")
-            .arg(target.pid.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .creation_flags(0x08000000); // CREATE_NO_WINDOW
+            .stderr(Stdio::null());
         if let Some(code) = target.selected_hook_code.as_deref().and_then(saved_hook_code) {
             use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
             command.arg("--hook").arg(URL_SAFE_NO_PAD.encode(code));
@@ -203,6 +223,7 @@ impl NativeGameHookManager {
                 // 5 = access denied, 225 = ERROR_VIRUS_INFECTED, 2/3 = the
                 // file vanished between the check and the launch.
                 let message = match error.raw_os_error() {
+                    Some(2 | 3) if cfg!(target_os = "linux") => "wine-no-launcher".to_string(),
                     Some(2 | 3 | 5 | 225) => "helper-blocked".to_string(),
                     _ => format!("Could not start native hook helper: {error}"),
                 };
@@ -236,16 +257,19 @@ impl NativeGameHookManager {
 
         let manager = self.clone();
         let app = app.clone();
+        let image_path = target.image_path.clone();
         std::thread::spawn(move || {
+            // Read here, off the watcher's tick: an RPG Maker game's actors, for its `\N[n]`.
+            let actors = image_path.as_deref().map(crate::rpgmaker::actor_names).unwrap_or_default();
             let reader = BufReader::new(stdout.expect("checked above"));
             for record in std::io::BufRead::lines(reader) {
                 let Ok(record) = record else { break };
-                manager.handle_record(&app, generation, &record);
+                manager.handle_record(&app, generation, &record, &actors);
             }
         });
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     pub fn reconcile(&self, _app: &AppHandle, target: Option<GameHookTarget>) {
         let mut inner = lock(&self.inner);
         inner.clear_source_if_changed(target.as_ref());
@@ -255,7 +279,7 @@ impl NativeGameHookManager {
                 phase: NativeGameHookPhase::Unavailable,
                 exe: Some(target.exe),
                 pid: Some(target.pid),
-                message: Some("Native game hooking is available on Windows only.".into()),
+                message: Some("Native game hooking is available on Windows and Linux only.".into()),
                 hooks: Vec::new(),
                 selected_hook_code: target.selected_hook_code,
                 websocket_selected: false,
@@ -265,7 +289,7 @@ impl NativeGameHookManager {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn shutdown(&self) {
         let mut inner = lock(&self.inner);
         if let Some(active) = inner.active.take() {
@@ -277,8 +301,8 @@ impl NativeGameHookManager {
         inner.retry_after = None;
     }
 
-    /// Nothing runs off Windows; only the reported status needs resetting.
-    #[cfg(not(windows))]
+    /// Nothing runs here; only the reported status needs resetting.
+    #[cfg(not(any(windows, target_os = "linux")))]
     pub fn shutdown(&self) {
         lock(&self.inner).status = NativeGameHookStatus::default();
     }
@@ -305,8 +329,23 @@ impl NativeGameHookManager {
         Ok(())
     }
 
-    #[cfg(windows)]
-    fn handle_record(&self, app: &AppHandle, generation: u64, record: &str) {
+    /// Drops the chosen thread of the running game: every thread is
+    /// offered again, and the screen may choose one.
+    pub fn forget_hook(&self, exe: &str) {
+        let mut inner = lock(&self.inner);
+        if !inner.status.exe.as_deref().is_some_and(|active| active.eq_ignore_ascii_case(exe)) {
+            return;
+        }
+        inner.status.selected_hook_code = None;
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            let generation = inner.picker.generation;
+            inner.picker = Picker { generation, ..Default::default() };
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn handle_record(&self, app: &AppHandle, generation: u64, record: &str, actors: &[String]) {
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use base64::Engine;
 
@@ -369,15 +408,24 @@ impl NativeGameHookManager {
         let Some((encoded_code, encoded_text)) = encoded.split_once('|') else { return };
         let Some(selection_key) = decode_field(encoded_code) else { return };
         let Some(text) = decode_field(encoded_text) else { return };
+        let text = crate::rpgmaker::with_names(&text, actors);
         if text.trim().is_empty() {
             return;
         }
         let content_id = {
-            let inner = lock(&self.inner);
-            if inner.generation != generation
-                || inner.uses_websocket()
-                || !selection_matches(inner.status.selected_hook_code.as_deref(), &selection_key)
-            {
+            let mut inner = lock(&self.inner);
+            if inner.generation != generation || inner.uses_websocket() {
+                return;
+            }
+            if inner.status.selected_hook_code.is_none() {
+                let pick = inner.note_unchosen(generation, &selection_key, text.trim());
+                drop(inner);
+                if pick {
+                    self.pick_from_screen(app, generation);
+                }
+                return;
+            }
+            if !selection_matches(inner.status.selected_hook_code.as_deref(), &selection_key) {
                 return;
             }
             let Some(content_id) = inner.status.content_id.clone() else { return };
@@ -399,7 +447,125 @@ impl NativeGameHookManager {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+impl NativeGameHookManager {
+    /// Captures the game, reads it and, if one thread's latest text is on
+    /// screen, chooses it as if the user had: saved for the game, and its line
+    /// goes to the texthooker. Off the tick and off the async runtime.
+    fn pick_from_screen(&self, app: &AppHandle, generation: u64) {
+        use tauri::Manager;
+        let manager = self.clone();
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<crate::state::AppState>();
+            let settings = state.settings.read().await.clone();
+            let ocr = state.manga.ocr();
+            let usable = crate::platform::capabilities().screenshots
+                && ocr.as_ref().is_some_and(|ocr| ocr.installed(crate::manga::ocr::assets::Models::Meiki)
+                    || ocr.ready(settings.manga_ocr_engine, settings.manga_ocr_variant));
+            let (pid, exe, threads) = {
+                let mut inner = lock(&manager.inner);
+                let candidates = inner.pick_candidates(generation);
+                match (usable, inner.status.pid, inner.status.exe.clone(), ocr) {
+                    (true, Some(pid), Some(exe), Some(ocr)) if candidates.len() >= 2 => (pid, exe, (candidates, ocr)),
+                    _ => {
+                        inner.picker.busy = false;
+                        return;
+                    }
+                }
+            };
+            let (threads, ocr) = threads;
+            let handle = app.clone();
+            let chosen = tauri::async_runtime::spawn_blocking(move || {
+                let shot = crate::platform::capture_game_window(pid)?;
+                let lines = ocr.recognize_lines(&handle, image::DynamicImage::ImageRgba8(shot.image))
+                    .map_err(|error| log::warn!("Hook pick OCR failed: {error}"))
+                    .ok()?;
+                let screen: Vec<String> = lines.iter().map(|line| line.glyphs.iter().map(|glyph| glyph.ch).collect()).collect();
+                crate::hook_pick::choose(&threads, &screen).cloned()
+            })
+            .await
+            .ok()
+            .flatten();
+            let content_id = {
+                let mut inner = lock(&manager.inner);
+                inner.picker.busy = false;
+                let Some(thread) = chosen.as_ref() else { return };
+                if inner.generation != generation || inner.status.selected_hook_code.is_some() || inner.uses_websocket() {
+                    return;
+                }
+                inner.picker.recent.clear();
+                log::info!("Hook picked from the screen: {}", thread.hook_code);
+                inner.status.content_id.clone()
+            };
+            let Some(thread) = chosen else { return };
+            if manager.select_hook(&exe, &thread.key).is_err() {
+                return;
+            }
+            crate::reading_overlay::sync_hook(&app, &manager.status());
+            if let Err(error) = state.db.set_native_hook_code(&exe, &thread.key) {
+                log::warn!("Could not save the picked hook: {error}");
+            }
+            if let Some(content_id) = content_id {
+                crate::texthooker::ingest(&app, &thread.text, crate::texthooker::IngestSource::NativeHook { content_id: &content_id }).await;
+            }
+        });
+    }
+}
+
 impl Inner {
+    /// Remembers a line from a thread nobody chose; true when it is time to
+    /// look at the screen (two threads talking, none tried lately).
+    #[cfg(any(windows, target_os = "linux"))]
+    fn note_unchosen(&mut self, generation: u64, key: &str, text: &str) -> bool {
+        let now = Instant::now();
+        if self.picker.generation != generation {
+            self.picker = Picker { generation, ..Default::default() };
+        }
+        let recent = self.picker.recent.entry(key.to_string()).or_insert_with(|| Recent {
+            text: String::new(),
+            at: now,
+            arrivals: Default::default(),
+        });
+        recent.text = text.to_string();
+        recent.at = now;
+        recent.arrivals.push_back(now);
+        while recent.arrivals.front().is_some_and(|at| now.duration_since(*at) > PICK_FRESH) {
+            recent.arrivals.pop_front();
+        }
+        self.picker.recent.retain(|_, recent| now.duration_since(recent.at) <= PICK_FRESH);
+        let talking = self.picker.recent.len() >= 2;
+        let rested = self.picker.tried_at.is_none_or(|at| now.duration_since(at) >= PICK_EVERY);
+        if talking && rested && !self.picker.busy {
+            self.picker.busy = true;
+            self.picker.tried_at = Some(now);
+            return true;
+        }
+        false
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn pick_candidates(&self, generation: u64) -> Vec<crate::hook_pick::Thread> {
+        if self.picker.generation != generation {
+            return Vec::new();
+        }
+        let now = Instant::now();
+        self.picker
+            .recent
+            .iter()
+            .filter(|(_, recent)| now.duration_since(recent.at) <= PICK_FRESH)
+            .map(|(key, recent)| crate::hook_pick::Thread {
+                key: key.clone(),
+                hook_code: self.status.hooks.iter()
+                    .find(|hook| hook.selection_key == *key)
+                    .map(|hook| hook.hook_code.clone())
+                    .unwrap_or_else(|| saved_hook_code(key).unwrap_or_default().to_string()),
+                text: recent.text.clone(),
+                bursty: recent.arrivals.len() > PICK_BURST,
+            })
+            .collect()
+    }
+
     fn uses_websocket(&self) -> bool {
         self.websocket_session.as_ref().is_some_and(|(content_id, pid)|
             self.status.content_id.as_deref() == Some(content_id) && self.status.pid == Some(*pid))
@@ -413,7 +579,7 @@ impl Inner {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn decode_field(encoded: &str) -> Option<String> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
@@ -545,12 +711,12 @@ mod selection_tests {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn request_stop(active: ActiveHook) {
     std::thread::spawn(move || stop_child(active));
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn stop_child(mut active: ActiveHook) {
     use std::io::Write;
     if let Some(mut input) = active.stdin.take() {
@@ -571,7 +737,58 @@ fn stop_child(mut active: ActiveHook) {
     let _ = active.child.wait();
 }
 
+/// How the helper reaches the game: by its pid on Windows; on Linux through
+/// the game's own Wine, finding it by its executable's name in the prefix
+/// (Wine's pids aren't Linux's).
+#[cfg(any(windows, target_os = "linux"))]
+struct Launch {
+    arch: &'static str,
+    #[cfg(target_os = "linux")]
+    wine: crate::wine::WineGame,
+}
+
 #[cfg(windows)]
+impl Launch {
+    fn plan(target: &GameHookTarget) -> Result<Self, String> {
+        let image_path = target.image_path.as_deref()
+            .ok_or_else(|| "Windows did not provide the game's executable path.".to_string())?;
+        Ok(Self { arch: executable_architecture(image_path)? })
+    }
+
+    fn command(&self, helper: &std::path::Path, pid: u32) -> std::process::Command {
+        use std::os::windows::process::CommandExt;
+        let mut command = std::process::Command::new(helper);
+        command.arg("--pid").arg(pid.to_string()).creation_flags(0x08000000); // CREATE_NO_WINDOW
+        command
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Launch {
+    fn plan(target: &GameHookTarget) -> Result<Self, String> {
+        let info = crate::platform::process_info(target.pid).ok_or("not-wine")?;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let wine = crate::wine::target(&info, home.as_deref(), |path| path.exists())?;
+        let exe = wine.unix_path.as_deref().ok_or("wine-no-exe")?;
+        Ok(Self { arch: executable_architecture(exe)?, wine })
+    }
+
+    fn command(&self, helper: &std::path::Path, _pid: u32) -> std::process::Command {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+        let mut command = std::process::Command::new(&self.wine.launchers[0]);
+        command
+            .arg(helper)
+            .arg("--image")
+            .arg(URL_SAFE_NO_PAD.encode(crate::wine::image_name(&self.wine.windows_path)))
+            // An AppImage's own library path would break the game's Wine.
+            .env_remove("LD_LIBRARY_PATH")
+            .envs(self.wine.env.iter().map(|(key, value)| (key, value)))
+            .env("WINEDEBUG", "-all");
+        command
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 fn helper_path(app: &AppHandle, arch: &str) -> Option<PathBuf> {
     use tauri::Manager;
 
@@ -589,7 +806,7 @@ fn helper_path(app: &AppHandle, arch: &str) -> Option<PathBuf> {
     candidates.into_iter().flatten().find(|path| path.is_file())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn executable_architecture(path: &std::path::Path) -> Result<&'static str, String> {
     use std::io::{Read, Seek, SeekFrom};
 
@@ -626,7 +843,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn update_status(
     inner: &Mutex<Inner>,
     generation: u64,
@@ -638,7 +855,7 @@ fn update_status(
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn set_error(inner: &mut Inner, target: &GameHookTarget, message: &str) {
     inner.failed_pid = Some(target.pid);
     inner.retry_after = Some(Instant::now() + Duration::from_secs(10));

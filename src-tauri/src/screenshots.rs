@@ -178,10 +178,23 @@ static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
 /// Registers the capture shortcut of the settings. Returns `false` when the
 /// shortcut cannot be registered (invalid or taken by another program).
 pub fn apply_shortcut(app: &AppHandle, shortcut: &str) -> bool {
+    register_shortcut(app, &REGISTERED, shortcut, |app| {
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = take(&app).await {
+                log::info!("Screenshot not taken: {error}");
+            }
+        });
+    })
+}
+
+/// Puts `shortcut` in `slot`'s place (the one registered before goes) and runs
+/// `action` on each press. Empty only unregisters. `false` when it cannot be
+/// registered (invalid or taken by another program).
+pub fn register_shortcut(app: &AppHandle, slot: &Mutex<Option<String>>, shortcut: &str, action: fn(AppHandle)) -> bool {
     #[cfg(desktop)]
     {
         use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
-        let mut registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut registered = slot.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(previous) = registered.take() {
             let _ = app.global_shortcut().unregister(previous.as_str());
         }
@@ -194,16 +207,10 @@ pub fn apply_shortcut(app: &AppHandle, shortcut: &str) -> bool {
                 return Err("taken".into());
             }
             app.global_shortcut()
-                .on_shortcut(parsed, |app, _, event| {
-                    if event.state() != ShortcutState::Pressed {
-                        return;
+                .on_shortcut(parsed, move |app, _, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        action(app.clone());
                     }
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        if let Err(error) = take(&app).await {
-                            log::info!("Screenshot not taken: {error}");
-                        }
-                    });
                 })
                 .map_err(|e| e.to_string())
         });
@@ -213,14 +220,14 @@ pub fn apply_shortcut(app: &AppHandle, shortcut: &str) -> bool {
                 true
             }
             Err(error) => {
-                log::warn!("Could not register the screenshot shortcut: {error}");
+                log::warn!("Could not register the shortcut {value}: {error}");
                 false
             }
         }
     }
     #[cfg(not(desktop))]
     {
-        let _ = (app, shortcut);
+        let _ = (app, slot, shortcut, action);
         false
     }
 }

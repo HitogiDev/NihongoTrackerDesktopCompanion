@@ -80,8 +80,13 @@ pub fn apply(settings: &NativeHookTextFilters, text: &str) -> Result<String, Fil
     Ok(cache.as_ref().unwrap().1.apply(text))
 }
 
+/// What every line goes through before the user's own filters: what the engine leaves in the
+/// text and no game draws (controls, markup, ruby, codes), the translations a multilingual
+/// release sends beside the line, and the sentences the engine draws more than once.
 pub fn normalize(text: &str, reduce_repetitions: bool, filters: Option<&NativeHookTextFilters>) -> Result<String, FilterError> {
-    let text = strip_engine_codes(text);
+    let text = crate::hook_text::strip_markup(&crate::hook_text::strip_controls(text));
+    let text = strip_engine_codes(&text);
+    let text = crate::hook_text::collapse_repeated_sentences(&crate::translations::japanese_only(&text));
     let text = text.as_str();
     let text = if reduce_repetitions {
         match REPETITIONS.try_replacen(text, 0, replace_repeated_phrase) {
@@ -488,7 +493,10 @@ mod tests {
             ("今日は雨です。", "今日は雨です。"),
         ] {
             assert_eq!(normalize(input, true, None).unwrap(), expected, "{input}");
-            assert_eq!(normalize(input, false, None).unwrap(), input);
+            // A whole sentence the engine drew twice is collapsed with the filter off too
+            // (`hook_text::collapse_repeated_sentences`); the filter adds the shorter repeats.
+            let without = if input == "「はい、はい……」「はい、はい……」" { expected } else { input };
+            assert_eq!(normalize(input, false, None).unwrap(), without, "{input}");
         }
     }
 

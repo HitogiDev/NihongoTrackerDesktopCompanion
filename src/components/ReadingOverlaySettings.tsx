@@ -8,12 +8,16 @@ import { readingOverlayTextStyle } from '../lib/readingOverlayStyle';
 import { Field, Toggle } from './ui/Field';
 import { Button } from './ui/Button';
 import { SectionTitle } from './ui/Page';
+import type { OverlayAppearance, OverlayPlacement } from '../lib/types';
+import { MeikiDownload } from './MeikiDownload';
 
 export function ReadingOverlaySettings() {
   const { t } = useTranslation('readingOverlay');
   const settings = useAppStore((state) => state.settings);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const ctrlShield = useAppStore((state) => state.tracker?.capabilities.ctrl_shield ?? false);
+  // Aligning needs a capture of the game window (not on Wayland).
+  const canAlign = useAppStore((state) => state.tracker?.capabilities.screenshots ?? false);
   const view = useReadingOverlay();
   const preferences = settings?.reading_overlay;
   const [toggleShortcut, setToggleShortcut] = useState(preferences?.toggle_shortcut ?? '');
@@ -33,6 +37,17 @@ export function ReadingOverlaySettings() {
     <SectionTitle>{t('title')}</SectionTitle>
     <div id="reading-overlay-settings" className="surface space-y-3 p-4">
       <p className="text-sm text-base-content/70">{t('settingsHint')}</p>
+      {canAlign && <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('placement.label')}>{(id) => <select id={id} className="select w-full" value={preferences.placement} onChange={(event) => save({ placement: event.currentTarget.value as OverlayPlacement })}>
+          <option value="floating">{t('placement.floating')}</option>
+          <option value="aligned">{t('placement.aligned')}</option>
+        </select>}</Field>
+        <Field label={t('appearance.label')}>{(id) => <select id={id} className="select w-full" disabled={preferences.placement !== 'aligned'} value={preferences.appearance} onChange={(event) => save({ appearance: event.currentTarget.value as OverlayAppearance })}>
+          <option value="transparent">{t('appearance.transparent')}</option>
+          <option value="visible">{t('appearance.visible')}</option>
+        </select>}</Field>
+      </div>}
+      {canAlign && preferences.placement === 'aligned' && <MeikiDownload />}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('fontSize')}>{(id) => <input id={id} type="number" min={12} max={80} className="input w-full" value={preferences.font_size} onChange={(event) => {
           const value = event.currentTarget.valueAsNumber;
@@ -83,6 +98,7 @@ export function ReadingOverlaySettings() {
         <Toggle label={t('centerText')} checked={preferences.center_text} onChange={(value) => save({ center_text: value })} />
         <Toggle label={t('alwaysOnTop')} checked={preferences.always_on_top} onChange={(value) => save({ always_on_top: value })} />
         <Toggle label={t('hideWhenUnfocused')} checked={preferences.hide_when_unfocused ?? true} onChange={(value) => save({ hide_when_unfocused: value })} />
+        <Toggle label={t('pauseGame')} description={t('pauseGameHint')} checked={preferences.pause_game_on_lookup} onChange={(value) => save({ pause_game_on_lookup: value })} />
         {ctrlShield ? <Toggle label={t('blockCtrl')} description={t('blockCtrlHint')} checked={preferences.block_ctrl_on_hover} onChange={(value) => save({ block_ctrl_on_hover: value })} /> : null}
         <Toggle label={t('toolbarTitleHoverOnly')} checked={preferences.toolbar_title_hover_only} onChange={(value) => save({ toolbar_title_hover_only: value })} />
       </div>

@@ -3255,6 +3255,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "image",
+ "libc",
  "log",
  "nihongo-dict",
  "notify-rust",

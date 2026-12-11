@@ -576,6 +576,13 @@ textarea,
   background-color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
 }
 
+/* Names of the work's characters and the user's notes (`useNameHighlights`). */
+::highlight(vn-name) {
+  text-decoration: underline dotted 2px;
+  text-decoration-color: var(--color-secondary);
+  text-underline-offset: 0.2em;
+}
+
 /* Jiten reader: how words are marked (`.jiten-word.jw-<state>`) is a
    stylesheet per window built from the word style (`lib/wordStyle.ts`,
    `JitenWordStyle`), not rules here. */

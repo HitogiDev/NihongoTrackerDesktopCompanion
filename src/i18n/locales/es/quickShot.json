@@ -1,0 +1,14 @@
+{
+  "title": "Quick Shot",
+  "hint": "Arrastra una caja alrededor del texto · Esc para cancelar",
+  "reading": "Leyendo…",
+  "read": "Enviado al texthooker",
+  "shortcut": "Atajo de Quick Shot",
+  "shortcutHint": "Lee con OCR una caja de la ventana del juego y la manda al texthooker. Vacío lo apaga.",
+  "errors": {
+    "noWindow": "No hay ventana de juego que capturar.",
+    "capture": "No se pudo capturar la ventana del juego.",
+    "noOcr": "Instala primero el OCR en Ajustes → Lector de manga, o arranca owocr.",
+    "empty": "No se encontró texto en esa caja."
+  }
+}

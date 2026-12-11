@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -32,8 +33,13 @@ import { StatsModal } from './texthooker/StatsModal';
 import { SettingsPanel, type SettingsTab } from './texthooker/SettingsPanel';
 import { LOCAL_SESSION } from './texthooker/constants';
 import { SessionPickerModal } from './texthooker/SessionPickerModal';
+import { CharactersModal } from './texthooker/CharactersModal';
+import { useWorkCharacters } from '../hooks/useWorkCharacters';
+import { useNameHighlights } from '../hooks/useNameHighlights';
+import { NameCard, useNameCard } from '../components/NameCard';
 import { ModalBackdrop } from '../components/ui/Modal';
 import { toast } from '../store/useToastStore';
+import type { TextLine } from '../lib/types';
 
 /** `vn://ended`: where a detected session went once the game closed. */
 interface EndedSession {
@@ -54,6 +60,11 @@ export default function TexthookerScreen() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>('display');
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [isCharactersOpen, setIsCharactersOpen] = useState(false);
+  const characters = useWorkCharacters(contentId);
+  const nameCard = useNameCard(characters.patterns);
+  const pageRef = useRef<HTMLElement>(document.body);
+  useNameHighlights(pageRef, '.th-line-text', characters.patterns);
   const [isTimerEditOpen, setIsTimerEditOpen] = useState(false);
   const [isResetTimerConfirmOpen, setIsResetTimerConfirmOpen] = useState(false);
   const [clearTarget, setClearTarget] = useState<string | null>(null);
@@ -220,6 +231,16 @@ export default function TexthookerScreen() {
     dictionaryRequest, dictionaryContext, dictionaryEntries, dictionaryLoading, dictionaryAnchor,
     dictionaryVertical, lookupDictionary, openDictionaryAtPointer, cancelDictionaryHover, closeDictionary,
   } = useDictionaryHover(dictionaryPopupDelay);
+  // Stable: the lines are memoized and the screen re-renders every second.
+  const { onPointer: pointAtName, onLeave: leaveName } = nameCard;
+  const pointAtLine = useCallback((event: ReactMouseEvent<HTMLElement>, line: TextLine) => {
+    openDictionaryAtPointer(event, line);
+    pointAtName(event, line.text);
+  }, [openDictionaryAtPointer, pointAtName]);
+  const leaveLine = useCallback(() => {
+    cancelDictionaryHover();
+    leaveName();
+  }, [cancelDictionaryHover, leaveName]);
 
   // Closing the game ends the detected session and its counters drop to zero
   // right away; without saying where it went, the session looks lost.
@@ -402,6 +423,7 @@ export default function TexthookerScreen() {
         onDeleteLast={handleDeleteLast}
         onUndo={() => void handleUndo()}
         onOpenStats={() => setIsStatsOpen(true)}
+        onOpenCharacters={() => setIsCharactersOpen(true)}
         onToggleSettings={() => setIsSettingsOpen((prev) => !prev)}
         onOpenSessions={() => setIsSessionPickerOpen(true)}
       />
@@ -513,11 +535,15 @@ export default function TexthookerScreen() {
         saveLabel={t('mining.saveLine')}
         deleteLabel={t('deleteLine')}
         latestLabel={t('scrollToLatest')}
-        onPointer={openDictionaryAtPointer}
-        onLeave={cancelDictionaryHover}
+        onPointer={pointAtLine}
+        onLeave={leaveLine}
         onSave={saveLine}
         onDelete={deleteLine}
       />
+
+      <NameCard card={nameCard.card} />
+      <CharactersModal open={isCharactersOpen} onClose={() => setIsCharactersOpen(false)}
+        contentId={contentId} work={characters.work} onNotes={characters.setNotes} />
 
       {dictionaryRequest ? (
         <DictionaryPopup

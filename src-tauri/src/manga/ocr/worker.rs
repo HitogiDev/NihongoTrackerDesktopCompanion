@@ -36,6 +36,13 @@ pub enum Work {
     Page,
     /// Read the text inside one box of the page; the answer goes back.
     Region { bbox: [f64; 4], reply: mpsc::Sender<Result<String, String>> },
+    /// Read the text inside one box of an image that is not a page (Quick Shot):
+    /// `volume_id` is empty.
+    Image { image: std::sync::Arc<image::DynamicImage>, bbox: [f64; 4], reply: mpsc::Sender<Result<String, String>> },
+    /// Every line of a screen capture with its characters placed (the aligned
+    /// reading overlay). With `meiki` it is read by meikiocr whatever the
+    /// settings say: it is the engine that knows where each character is.
+    Lines { image: std::sync::Arc<image::DynamicImage>, meiki: bool, reply: mpsc::Sender<Result<Vec<crate::overlay_align::ScreenLine>, String>> },
     /// "Test connection" to owocr on a port. It goes through the queue so
     /// that owocr never has two images of ours at once (it has no request
     /// ids). Not a page: `volume_id` is empty.
@@ -45,7 +52,7 @@ pub enum Work {
 impl Work {
     /// Someone waits for the answer: never dropped with a volume's pages.
     fn awaited(&self) -> bool {
-        matches!(self, Work::Region { .. } | Work::Probe { .. })
+        matches!(self, Work::Region { .. } | Work::Image { .. } | Work::Lines { .. } | Work::Probe { .. })
     }
 }
 
@@ -128,7 +135,7 @@ impl Queue {
     }
 
     pub fn queued_pages(&self, volume_id: &str) -> HashSet<i64> {
-        self.jobs.iter().filter(|job| job.volume_id == volume_id && !matches!(job.work, Work::Probe { .. })).map(|job| job.page).collect()
+        self.jobs.iter().filter(|job| job.volume_id == volume_id && matches!(job.work, Work::Page | Work::Region { .. })).map(|job| job.page).collect()
     }
 
     /// Takes every page and region waiting (the engine cannot read them);

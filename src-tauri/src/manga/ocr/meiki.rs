@@ -314,7 +314,18 @@ pub fn candidates(segment: &Segment, vertical: bool, codes: &[i32], boxes: &[f32
 
 /// A line's text from every candidate of its segments: the most confident
 /// character wherever two overlap, in order along the line.
-pub fn pick(mut found: Vec<Candidate>) -> String {
+pub fn pick(found: Vec<Candidate>) -> String {
+    let mut text: String = kept(found).iter().map(|c| c.ch).collect();
+    for (wrong, right) in SWAPPED_PAIRS {
+        if text.contains(wrong) {
+            text = text.replacen(wrong, right, 1);
+        }
+    }
+    text
+}
+
+/// The characters `pick` keeps, with where they are, in order along the line.
+pub fn kept(mut found: Vec<Candidate>) -> Vec<Candidate> {
     found.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut kept: Vec<Candidate> = Vec::new();
     for candidate in found {
@@ -333,13 +344,7 @@ pub fn pick(mut found: Vec<Candidate>) -> String {
         }
     }
     kept.sort_by_key(|c| c.interval.0);
-    let mut text: String = kept.iter().map(|c| c.ch).collect();
-    for (wrong, right) in SWAPPED_PAIRS {
-        if text.contains(wrong) {
-            text = text.replacen(wrong, right, 1);
-        }
-    }
-    text
+    kept
 }
 
 /// A line read off the page.
@@ -624,7 +629,44 @@ impl Engine {
         Ok(line_boxes(boxes, scores, image.dimensions(), DET_THRESHOLD))
     }
 
+    /// Every line of a screen capture with where each character is, for the
+    /// reading overlay to lay the hooked text over it (`overlay_align`).
+    pub fn recognize_screen(&mut self, image: &DynamicImage) -> Result<Vec<crate::overlay_align::ScreenLine>, String> {
+        self.with_fallback(|engine| {
+            let boxes = engine.detect(image)?;
+            let found = engine.read_candidates(image, &boxes)?;
+            Ok(boxes
+                .iter()
+                .zip(found)
+                .map(|(b, candidates)| {
+                    let vertical = is_vertical_line(b);
+                    let glyphs = kept(candidates)
+                        .into_iter()
+                        .map(|c| crate::overlay_align::Glyph { ch: c.ch, start: c.interval.0 as f64, end: c.interval.1 as f64 })
+                        .collect();
+                    crate::overlay_align::ScreenLine { bbox: b.map(f64::from), vertical, glyphs }
+                })
+                .filter(|line| !line.glyphs.is_empty())
+                .collect())
+        })
+    }
+
     fn read_lines(&mut self, image: &DynamicImage, boxes: &[[u32; 4]]) -> Result<Vec<Line>, String> {
+        let found = self.read_candidates(image, boxes)?;
+        Ok(boxes
+            .iter()
+            .zip(found)
+            .map(|(b, candidates)| Line {
+                bbox: b.map(f64::from),
+                vertical: is_vertical_line(b),
+                text: super::text::post_process(&pick(candidates)),
+            })
+            .filter(|line| !line.text.is_empty())
+            .collect())
+    }
+
+    /// What the recognizers found in each line box.
+    fn read_candidates(&mut self, image: &DynamicImage, boxes: &[[u32; 4]]) -> Result<Vec<Vec<Candidate>>, String> {
         let mut found: Vec<Vec<Candidate>> = vec![Vec::new(); boxes.len()];
         for vertical in [false, true] {
             let segments: Vec<Segment> = boxes
@@ -639,16 +681,7 @@ impl Engine {
                 }
             }
         }
-        Ok(boxes
-            .iter()
-            .zip(found)
-            .map(|(b, candidates)| Line {
-                bbox: b.map(f64::from),
-                vertical: is_vertical_line(b),
-                text: super::text::post_process(&pick(candidates)),
-            })
-            .filter(|line| !line.text.is_empty())
-            .collect())
+        Ok(found)
     }
 
     /// Runs a recognizer on segments of one orientation.

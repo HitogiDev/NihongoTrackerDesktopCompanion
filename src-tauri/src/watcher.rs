@@ -295,6 +295,10 @@ async fn tick(
     crate::reading_overlay::sync_session(app, &snapshot, &vn_apps, settings);
     update_native_game_hook(app, &mut snapshot, &observed, &vn_apps);
     crate::reading_overlay::sync_hook(app, &snapshot.game_hook);
+    crate::platform::watch_mouse_buttons(
+        settings.mouse_bindings.mask(),
+        snapshot.vn.as_ref().map_or(0, |session| session.pid),
+    );
 
     snapshot.queued_count = state.db.queued_count();
     snapshot.pending_count = state.db.pending_count() + state.db.detected_work_count();

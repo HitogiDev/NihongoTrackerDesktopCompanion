@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main", "overlay", "settings", "texthooker", "reading-overlay", "reading-overlay-popup", "reading-overlay-settings", "manga-reader"],
+  "windows": ["main", "overlay", "settings", "texthooker", "reading-overlay", "reading-overlay-popup", "reading-overlay-settings", "manga-reader", "quick-shot"],
   "permissions": [
     "core:default",
     "core:window:allow-show",

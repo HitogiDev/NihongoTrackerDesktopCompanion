@@ -64,5 +64,21 @@
     "shadowBlur": "Desenfoque de la sombra (px)",
     "preview": "Vista previa",
     "sample": "日本語の文章を読みます。"
+  },
+  "placement": {
+    "label": "Posición",
+    "floating": "En su propia caja",
+    "aligned": "Sobre el texto del juego"
+  },
+  "appearance": {
+    "label": "Sobre el texto del juego",
+    "transparent": "Invisible, solo para buscar",
+    "visible": "Mostrar el texto hookeado"
+  },
+  "pauseGame": "Pausar el juego mientras buscas una palabra",
+  "pauseGameHint": "Experimental. Congela el juego mientras el diccionario está abierto. Un juego con antitrampas puede cerrarse o banear por ello.",
+  "meiki": {
+    "download": "Descargar meikiocr ({{size}})",
+    "downloading": "Descargando meikiocr…"
   }
 }

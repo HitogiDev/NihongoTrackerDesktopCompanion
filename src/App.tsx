@@ -33,6 +33,7 @@ const Onboarding = lazy(() => import('./screens/Onboarding'));
 const SessionOverlay = lazy(() => import('./components/SessionOverlay').then((m) => ({ default: m.SessionOverlay })));
 const ReadingOverlay = lazy(() => import('./components/ReadingOverlay').then((m) => ({ default: m.ReadingOverlay })));
 const ReadingOverlayPopup = lazy(() => import('./components/ReadingOverlay').then((m) => ({ default: m.ReadingOverlayPopup })));
+const QuickShot = lazy(() => import('./components/QuickShot').then((m) => ({ default: m.QuickShot })));
 const ReadingOverlaySettings = lazy(() => import('./components/ReadingOverlaySettings').then((m) => ({ default: m.ReadingOverlaySettings })));
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useQuickLogStore } from './store/useQuickLogStore';
@@ -114,7 +115,7 @@ export default function App() {
   }, [ready, windowLabel]);
 
   if (!ready || !settings) {
-    if (windowLabel.startsWith('reading-overlay')) return null;
+    if (windowLabel.startsWith('reading-overlay') || windowLabel === 'quick-shot') return null;
     if (windowLabel === 'manga-reader') return <div className="manga-bg-black h-screen" />;
     return (
       <div className="min-h-screen bg-base-200">
@@ -125,6 +126,12 @@ export default function App() {
 
   if (isOverlay) return <SessionOverlay />;
   if (windowLabel === 'reading-overlay') return <ReadingOverlay />;
+  if (windowLabel === 'quick-shot') {
+    return <>
+      <Suspense fallback={null}><QuickShot /></Suspense>
+      <Toaster />
+    </>;
+  }
   if (windowLabel === 'reading-overlay-popup') return <ReadingOverlayPopup />;
   if (windowLabel === 'reading-overlay-settings') {
     return <div className="h-screen overflow-y-auto bg-base-300 text-base-content">

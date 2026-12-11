@@ -381,6 +381,12 @@ pub struct Settings {
     /// Global shortcut that captures the focused game window. Empty is off.
     #[serde(default)]
     pub screenshot_shortcut: String,
+    /// What the middle and side mouse buttons do while the game is in front.
+    #[serde(default)]
+    pub mouse_bindings: MouseBindings,
+    /// Global shortcut that opens Quick Shot (read a box of the game with OCR). Empty is off.
+    #[serde(default)]
+    pub quick_shot_shortcut: String,
     /// The presence builder: line templates with variables.
     #[serde(default)]
     pub discord_template: crate::presence_template::PresenceTemplate,
@@ -516,6 +522,8 @@ impl Default for Settings {
             discord_show_idle: true,
             discord_template: Default::default(),
             screenshot_shortcut: String::new(),
+            mouse_bindings: MouseBindings::default(),
+            quick_shot_shortcut: String::new(),
             share_activity: false,
             theme: d_theme(),
             language: String::new(),
@@ -551,6 +559,8 @@ pub struct ReadingOverlaySettings {
     /// Ctrl does not reach the game while the cursor is over the overlay or its
     /// popup, so reaching for a lookup does not skip the text.
     pub block_ctrl_on_hover: bool,
+    /// Suspends the game while the dictionary popup is open (`game_pause`).
+    pub pause_game_on_lookup: bool,
     pub toolbar_title_hover_only: bool,
     pub lookup_delay_ms: u32,
     pub popup_enabled: bool,
@@ -558,6 +568,71 @@ pub struct ReadingOverlaySettings {
     pub popup_close_delay_ms: u32,
     pub toggle_shortcut: String,
     pub interaction_shortcut: String,
+    /// In a box of its own, or laid over the game's own text.
+    pub placement: OverlayPlacement,
+    /// Over the game's text, whether the hooked text shows or is only there to look up.
+    pub appearance: OverlayAppearance,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum OverlayPlacement {
+    #[default]
+    Floating,
+    Aligned,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum OverlayAppearance {
+    Visible,
+    #[default]
+    Transparent,
+}
+
+/// An action a mouse button runs (`mouse_bindings.rs`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum MouseAction {
+    #[default]
+    None,
+    Screenshot,
+    QuickShot,
+    MineLatest,
+    ToggleOverlay,
+    OverlayInteraction,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct MouseBindings {
+    pub middle: MouseAction,
+    pub back: MouseAction,
+    pub forward: MouseAction,
+}
+
+impl MouseBindings {
+    pub fn action(&self, button: crate::platform::MouseButton) -> MouseAction {
+        use crate::platform::MouseButton;
+        match button {
+            MouseButton::Middle => self.middle,
+            MouseButton::Back => self.back,
+            MouseButton::Forward => self.forward,
+        }
+    }
+
+    /// The buttons that have an action, as `watch_mouse_buttons` wants them.
+    pub fn mask(&self) -> u8 {
+        use crate::platform::MouseButton;
+        [MouseButton::Middle, MouseButton::Back, MouseButton::Forward]
+            .into_iter()
+            .filter(|button| self.action(*button) != MouseAction::None)
+            .fold(0, |mask, button| mask | button.bit())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -588,6 +663,7 @@ impl Default for ReadingOverlaySettings {
             always_on_top: true,
             hide_when_unfocused: true,
             block_ctrl_on_hover: true,
+            pause_game_on_lookup: false,
             toolbar_title_hover_only: false,
             lookup_delay_ms: d_dictionary_popup_delay_ms(),
             popup_enabled: true,
@@ -595,6 +671,8 @@ impl Default for ReadingOverlaySettings {
             popup_close_delay_ms: 500,
             toggle_shortcut: "Ctrl+Shift+O".into(),
             interaction_shortcut: "Ctrl+Shift+I".into(),
+            placement: OverlayPlacement::Floating,
+            appearance: OverlayAppearance::Transparent,
         }
     }
 }

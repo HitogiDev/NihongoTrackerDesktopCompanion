@@ -1,6 +1,7 @@
 // NTDC's isolated Windows helper for LunaHook text capture.
 // Process injection stays in this small child process, never in the Tauri app.
 #include <windows.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -254,6 +255,25 @@ std::wstring DecodeHookArgument(const std::string& encoded) {
   return code;
 }
 
+// Under Wine the companion knows the game by its Linux pid, which isn't the
+// one Windows programs see: find it by its executable's name instead.
+DWORD FindProcessByImage(const std::wstring& image) {
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return 0;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  DWORD found = 0;
+  const DWORD self = GetCurrentProcessId();
+  for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+    if (entry.th32ProcessID != self && _wcsicmp(entry.szExeFile, image.c_str()) == 0) {
+      found = entry.th32ProcessID;
+      break;
+    }
+  }
+  CloseHandle(snapshot);
+  return found;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -265,6 +285,17 @@ int main(int argc, char** argv) {
       const unsigned long parsed = strtoul(argv[i + 1], &end, 10);
       if (end != argv[i + 1] && *end == '\0' && parsed > 0 && parsed <= MAXDWORD) {
         pid = static_cast<DWORD>(parsed);
+      }
+    } else if (std::string(argv[i]) == "--image") {
+      const std::wstring image = DecodeHookArgument(argv[i + 1]);
+      // Wine may still be starting the game: give it a few seconds.
+      for (int attempt = 0; !image.empty() && pid == 0 && attempt < 20; ++attempt) {
+        pid = FindProcessByImage(image);
+        if (pid == 0) Sleep(250);
+      }
+      if (pid == 0) {
+        EmitError(L"wine-process-not-found");
+        return 2;
       }
     } else if (std::string(argv[i]) == "--hook") {
       saved_hook = DecodeHookArgument(argv[i + 1]);

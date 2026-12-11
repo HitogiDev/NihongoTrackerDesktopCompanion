@@ -111,6 +111,10 @@ windows = { version = "0.58", features = [
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 xcap = "0.9"
 
+# SIGSTOP/SIGCONT for pausing the game during a lookup (`game_pause`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", features = ["screensaver"] }
 zbus = "5"

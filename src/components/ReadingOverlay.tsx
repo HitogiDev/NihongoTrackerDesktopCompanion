@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { emit, listen } from '@tauri-apps/api/event';
 import { BookOpen, Grip, MousePointer2, Settings, Target, X } from 'lucide-react';
@@ -8,6 +8,9 @@ import { useReadingOverlay } from '../hooks/useReadingOverlay';
 import { useAppStore } from '../store/useAppStore';
 import { ipc } from '../lib/ipc';
 import { readingOverlayTextStyle } from '../lib/readingOverlayStyle';
+import { alignedRowStyle } from '../lib/alignedRows';
+import { useWorkCharacters } from '../hooks/useWorkCharacters';
+import { useNameHighlights } from '../hooks/useNameHighlights';
 import { textHitAtPoint } from '../lib/textHit';
 import type { DictionaryEntry, TextLine } from '../lib/types';
 import { DictionaryPopup } from './DictionaryPopup';
@@ -66,9 +69,11 @@ export function ReadingOverlay() {
     }
   }, [settings?.reading_overlay.popup_enabled, clearHover, cancelPopupLeave]);
 
-  function hover(event: MouseEvent<HTMLParagraphElement>) {
+  /** `base`: where the hovered element's text starts in the line (an aligned row). */
+  function hover(event: MouseEvent<HTMLElement>, base = 0) {
     if (!line || settings?.reading_overlay.popup_enabled === false || view?.click_through || view?.popup?.mode === 'hooks') return;
-    const hit = textHitAtPoint(event.currentTarget, event.clientX, event.clientY);
+    const found = textHitAtPoint(event.currentTarget, event.clientX, event.clientY);
+    const hit = found && { ...found, offset: found.offset + base };
     if (!hit || !String.fromCodePoint(line.text.codePointAt(hit.offset) ?? 0).match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u)) {
       clearHover();
       schedulePopupLeave();
@@ -94,6 +99,58 @@ export function ReadingOverlay() {
 
   const status = view?.hook ?? null;
   const preferences = settings?.reading_overlay;
+  const root = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(document.body);
+  useNameHighlights(page, '[data-names]', useWorkCharacters(view?.target?.content_id).patterns);
+  const aligned = view?.aligned ?? false;
+  const placement = aligned && view?.placement && view.placement.line_id === view.line?.id ? view.placement : null;
+  // Aligned, the window covers the game: Rust lets the mouse through everywhere
+  // but on what can be looked up, which only the page can measure.
+  useLayoutEffect(() => {
+    if (!aligned) return;
+    const send = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const areas = [...(root.current?.querySelectorAll('[data-hit]') ?? [])].map((element) => {
+        const rect = element.getBoundingClientRect();
+        return [rect.left * dpr, rect.top * dpr, rect.right * dpr, rect.bottom * dpr];
+      });
+      void ipc.readingOverlayHitAreas(areas);
+    };
+    send();
+    window.addEventListener('resize', send);
+    return () => window.removeEventListener('resize', send);
+  }, [aligned, placement, line?.id, view?.visible]);
+
+  if (aligned) {
+    const transparent = preferences?.appearance !== 'visible';
+    const dpr = window.devicePixelRatio || 1;
+    const leave = () => { clearHover(); schedulePopupLeave(); };
+    return <div ref={root} className="relative h-screen w-screen overflow-hidden" onPointerEnter={cancelPopupLeave}>
+      {placement ? placement.rows.map((row) => (
+        <p key={`${row.offset}:${row.text}`} lang="ja" data-hit
+          className={transparent ? 'select-none rounded-sm hover:outline hover:outline-1 hover:outline-white/40' : 'selectable rounded-sm'}
+          onMouseMove={(event) => hover(event, row.offset)} onMouseLeave={leave}
+          style={{
+            ...alignedRowStyle(row, dpr),
+            fontFamily: preferences?.font_family,
+            fontWeight: preferences?.font_weight ?? 400,
+            ...(transparent
+              // Not fully transparent: some systems let the mouse through a pixel with no alpha at all.
+              ? { color: 'transparent', backgroundColor: 'rgba(0, 0, 0, 0.012)' }
+              : { backgroundColor: `color-mix(in srgb, var(--color-base-100) ${preferences?.opacity ?? 65}%, transparent)` }),
+          }}>
+          {row.text}
+        </p>
+      )) : line && <div data-hit className="absolute inset-x-[12%] bottom-[6%] max-h-[40%] overflow-y-auto rounded-box px-5 py-4 text-base-content shadow-lg"
+        style={{ backgroundColor: `color-mix(in srgb, var(--color-base-100) ${preferences?.opacity ?? 65}%, transparent)` }}>
+        <p lang="ja" data-names className="selectable whitespace-pre-wrap break-words leading-relaxed" onMouseMove={(event) => hover(event)} onMouseLeave={leave}
+          style={readingOverlayTextStyle(preferences)}>
+          {jiten.reader ? <JitenText text={line.text} color={jiten.color} /> : line.text}
+        </p>
+      </div>}
+    </div>;
+  }
+
   const pointerInside = view?.click_through ? view.toolbar_hovered : hovered;
   const idle = Boolean(line) && !view?.reveal_controls && !pointerInside && !view?.popup;
   const textVisible = preferences?.text_visibility !== 'hover_only' || !idle;
@@ -131,7 +188,7 @@ export function ReadingOverlay() {
       <Button appearance="ghost" size="xs" shape="square" title={t('hide')} aria-label={t('hide')} onClick={() => void ipc.readingOverlayAction('hide')}><X className="h-4 w-4" /></Button>
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-9">
-      {line ? <p lang="ja" className="selectable whitespace-pre-wrap break-words leading-relaxed transition-opacity duration-200" onMouseMove={hover} onMouseLeave={() => { clearHover(); schedulePopupLeave(); }}
+      {line ? <p lang="ja" data-names className="selectable whitespace-pre-wrap break-words leading-relaxed transition-opacity duration-200" onMouseMove={hover} onMouseLeave={() => { clearHover(); schedulePopupLeave(); }}
         style={{ ...readingOverlayTextStyle(preferences),
           textAlign: preferences?.center_text ? 'center' : 'left', opacity: textVisible ? 1 : 0 }}>
         {jiten.reader ? <JitenText text={line.text} color={jiten.color} /> : line.text}

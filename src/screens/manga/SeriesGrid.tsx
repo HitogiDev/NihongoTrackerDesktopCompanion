@@ -184,7 +184,7 @@ export function ContinueShelf({ items, inLibrary }: {
   inLibrary: (seriesId: string) => string | null;
 }) {
   return (
-    <ul className="-mx-6 flex snap-x snap-mandatory gap-4 overflow-x-auto px-6 pb-3 pt-1">
+    <ul className="-mx-6 flex snap-x snap-mandatory scroll-px-6 gap-4 overflow-x-auto px-6 pb-3 pt-1">
       {items.map((item) => <ShelfItem key={item.volume_id} item={item} inLibraryAt={inLibrary(item.series_id)} />)}
     </ul>
   );

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { DiagnosticsSettings } from '../../components/DiagnosticsSettings';
 import { PlatformSupport } from '../../components/PlatformSupport';
 import { Field } from '../../components/ui/Field';
 import { SectionTitle } from '../../components/ui/Page';
@@ -35,6 +36,8 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
           </Field>
         </div>
       </div>
+      <SectionTitle>{t('diagnostics.title')}</SectionTitle>
+      <DiagnosticsSettings />
     </>
   );
 }

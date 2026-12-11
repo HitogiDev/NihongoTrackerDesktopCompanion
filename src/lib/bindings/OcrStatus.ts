@@ -66,6 +66,11 @@ components: Array<OcrComponent>,
  */
 download_bytes: number, 
 /**
+ * Bytes still to download for meikiocr, whichever engine is chosen
+ * (the aligned reading overlay reads the game with it).
+ */
+meiki_download_bytes: number, 
+/**
  * Bytes its files (and the runtime) take on disk now.
  */
 installed_bytes: number, 

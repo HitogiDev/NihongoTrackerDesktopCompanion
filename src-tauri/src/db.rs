@@ -431,6 +431,22 @@ CREATE TABLE IF NOT EXISTS jiten_parse_cache (
     words TEXT NOT NULL,
     used_at INTEGER NOT NULL
 );
+-- The characters of a visual novel from NihongoTracker (`characters.rs`), JSON, refreshed after a day.
+CREATE TABLE IF NOT EXISTS vn_characters (
+    vn_id TEXT PRIMARY KEY,
+    characters TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+);
+-- The user's own people, places and things of a work (`characters.rs`).
+CREATE TABLE IF NOT EXISTS notebook_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    reading TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS notebook_entries_content ON notebook_entries (content_id);
 "#;
 
 /// Columns added after the first release. SQLite has no `ADD COLUMN IF NOT
@@ -747,6 +763,13 @@ impl Db {
                 params![exe.to_lowercase(), hook_code],
             )
             .map(|_| ())
+        })
+    }
+
+    pub fn clear_native_hook_code(&self, exe: &str) -> Result<()> {
+        self.writing_vn_apps(|c| {
+            c.execute("UPDATE vn_apps SET native_hook_code = NULL WHERE exe = ?1", params![exe.to_lowercase()])
+                .map(|_| ())
         })
     }
 
@@ -1095,6 +1118,70 @@ impl Db {
         })
     }
 
+    pub fn vn_characters(&self, vn_id: &str) -> Result<Option<(Vec<crate::characters::VnCharacter>, i64)>> {
+        let row: Option<(String, i64)> = self.with(|c| {
+            c.query_row("SELECT characters, fetched_at FROM vn_characters WHERE vn_id = ?1", params![vn_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()
+        })?;
+        Ok(row.and_then(|(json, at)| serde_json::from_str(&json).ok().map(|characters| (characters, at))))
+    }
+
+    pub fn save_vn_characters(&self, vn_id: &str, characters: &[crate::characters::VnCharacter], fetched_at: i64) -> Result<()> {
+        let json = serde_json::to_string(characters).unwrap_or_else(|_| "[]".into());
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO vn_characters (vn_id, characters, fetched_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(vn_id) DO UPDATE SET characters = excluded.characters, fetched_at = excluded.fetched_at",
+                params![vn_id, json, fetched_at],
+            )
+            .map(|_| ())
+        })
+    }
+
+    pub fn notebook_entries(&self, content_id: &str) -> Result<Vec<crate::characters::NotebookEntry>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, content_id, kind, name, reading, note FROM notebook_entries
+                 WHERE content_id = ?1 ORDER BY name COLLATE NOCASE",
+            )?;
+            let rows = stmt.query_map(params![content_id], |row| {
+                Ok(crate::characters::NotebookEntry {
+                    id: row.get(0)?,
+                    content_id: row.get(1)?,
+                    kind: crate::characters::NotebookKind::parse(&row.get::<_, String>(2)?),
+                    name: row.get(3)?,
+                    reading: row.get(4)?,
+                    note: row.get(5)?,
+                })
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// Adds the entry (`id` 0) or replaces the one with its id.
+    pub fn save_notebook_entry(&self, entry: &crate::characters::NotebookEntry) -> Result<()> {
+        self.with(|c| {
+            if entry.id == 0 {
+                c.execute(
+                    "INSERT INTO notebook_entries (content_id, kind, name, reading, note) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![entry.content_id, entry.kind.as_str(), entry.name, entry.reading, entry.note],
+                )
+            } else {
+                c.execute(
+                    "UPDATE notebook_entries SET kind = ?2, name = ?3, reading = ?4, note = ?5 WHERE id = ?1",
+                    params![entry.id, entry.kind.as_str(), entry.name, entry.reading, entry.note],
+                )
+            }
+            .map(|_| ())
+        })
+    }
+
+    pub fn delete_notebook_entry(&self, id: i64) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM notebook_entries WHERE id = ?1", params![id]).map(|_| ()))
+    }
+
     pub fn delete_screenshot(&self, id: &str) -> Result<()> {
         self.with(|c| c.execute("DELETE FROM screenshots WHERE id = ?1", params![id]).map(|_| ()))
     }
@@ -1225,6 +1312,30 @@ impl Db {
                  ) ORDER BY created_at, rid",
             )?;
             let rows = stmt.query_map(params![content_id, limit], map_line)?;
+            rows.collect()
+        })
+    }
+
+    /// Every hooked line, oldest first, with its work's executable and title. Manga
+    /// blocks are left out: they are pages, not lines read in a game.
+    pub fn export_lines(&self) -> Result<Vec<crate::line_export::ExportLine>> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT l.content_id, v.exe, COALESCE(v.media_title, s.media_title), l.text, l.created_at
+                 FROM text_lines l
+                 LEFT JOIN text_state s ON s.content_id = l.content_id
+                 LEFT JOIN (SELECT media_id, MIN(exe) AS exe, MAX(media_title) AS media_title
+                            FROM vn_apps GROUP BY media_id) v ON v.media_id = l.content_id
+                 WHERE l.id NOT LIKE 'manga:%'
+                 ORDER BY l.created_at, l.rowid",
+            )?;
+            let rows = stmt.query_map([], |row| Ok(crate::line_export::ExportLine {
+                content_id: row.get(0)?,
+                exe: row.get(1)?,
+                title: row.get(2)?,
+                text: row.get(3)?,
+                created_at: row.get(4)?,
+            }))?;
             rows.collect()
         })
     }

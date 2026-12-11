@@ -47,10 +47,13 @@ pub fn capabilities() -> Capabilities {
         needs_screen_recording: !titles,
         // A CGEventTap that drops events needs the Accessibility permission.
         ctrl_shield: false,
+        mouse_buttons: false,
     }
 }
 
 pub fn shield_ctrl(_armed: bool, _blocking: bool) {}
+
+pub fn watch_mouse_buttons(_mask: u8, _pid: u32) {}
 
 /// A child process with no window of its own. Nothing to do here: only
 /// Windows opens a console for a console program.
@@ -148,4 +151,25 @@ pub fn steam_roots() -> Vec<std::path::PathBuf> {
         .filter(|p| p.is_dir())
         .into_iter()
         .collect()
+}
+
+pub fn process_identity(pid: u32) -> Option<u64> {
+    let mut system = sysinfo::System::new();
+    let pid = sysinfo::Pid::from_u32(pid);
+    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+    system.process(pid).map(|process| process.start_time())
+}
+
+fn signal(pid: u32, signal: i32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else { return false };
+    // SAFETY: kill only sends a signal; pid > 1 is checked by the caller.
+    pid > 1 && unsafe { libc::kill(pid, signal) } == 0
+}
+
+pub fn suspend_process(pid: u32) -> bool {
+    signal(pid, libc::SIGSTOP)
+}
+
+pub fn resume_process(pid: u32) -> bool {
+    signal(pid, libc::SIGCONT)
 }

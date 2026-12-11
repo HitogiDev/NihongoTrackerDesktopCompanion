@@ -105,6 +105,9 @@ pub struct OcrStatus {
     pub components: Vec<OcrComponent>,
     /// Bytes still to download for it.
     pub download_bytes: u64,
+    /// Bytes still to download for meikiocr, whichever engine is chosen
+    /// (the aligned reading overlay reads the game with it).
+    pub meiki_download_bytes: u64,
     /// Bytes its files (and the runtime) take on disk now.
     pub installed_bytes: u64,
     /// Free space on the disk they go to.
@@ -361,15 +364,21 @@ impl Service {
             error: queue.error.clone(),
             runs,
             components: self.components(models),
-            download_bytes: assets::all_for(models)
-                .map(|assets| assets.iter().filter(|asset| !asset.present(&self.dir)).map(|asset| asset.transfer_size()).sum())
-                .unwrap_or(0),
+            download_bytes: self.missing_bytes(models),
+            meiki_download_bytes: self.missing_bytes(Models::Meiki),
             installed_bytes: self.installed_bytes(models),
             free_bytes: download::free_space(&self.dir),
             dir: self.dir.to_string_lossy().into_owned(),
             runtime_version: assets::runtime_version().to_string(),
             download: self.download.lock().unwrap().clone(),
         }
+    }
+
+    /// What is left to download for `models` (and the runtime).
+    fn missing_bytes(&self, models: Models) -> u64 {
+        assets::all_for(models)
+            .map(|assets| assets.iter().filter(|asset| !asset.present(&self.dir)).map(|asset| asset.transfer_size()).sum())
+            .unwrap_or(0)
     }
 
     fn with_queue<T>(&self, f: impl FnOnce(&mut Queue) -> T) -> T {
@@ -451,6 +460,30 @@ impl Service {
         self.ensure_thread(app);
         let (reply, answer) = mpsc::channel();
         self.with_queue(|queue| queue.push(volume_id, page, Priority::Region, Work::Region { bbox, reply }));
+        answer.recv().map_err(|_| "error".to_string())?
+    }
+
+    /// Reads the text inside `bbox` of an image that is not a manga page (a Quick
+    /// Shot of the game), with the engine the settings chose, before any page.
+    /// Blocks until it is read: call it off the async runtime.
+    pub fn recognize_image(&self, app: &AppHandle, image: image::DynamicImage, bbox: [f64; 4]) -> Result<String, String> {
+        self.ensure_thread(app);
+        let (reply, answer) = mpsc::channel();
+        let image = std::sync::Arc::new(image);
+        self.with_queue(|queue| queue.push("", -1, Priority::Region, Work::Image { image, bbox, reply }));
+        answer.recv().map_err(|_| "error".to_string())?
+    }
+
+    /// Every line of a screen capture, each character placed (meikiocr when it
+    /// is installed, which knows where each one is; otherwise the engine of the
+    /// settings, whose lines share their length evenly). Blocks: call it off the
+    /// async runtime.
+    pub fn recognize_lines(&self, app: &AppHandle, image: image::DynamicImage) -> Result<Vec<crate::overlay_align::ScreenLine>, String> {
+        self.ensure_thread(app);
+        let meiki = self.installed(Models::Meiki);
+        let (reply, answer) = mpsc::channel();
+        let image = std::sync::Arc::new(image);
+        self.with_queue(|queue| queue.push("", -1, Priority::Region, Work::Lines { image, meiki, reply }));
         answer.recv().map_err(|_| "error".to_string())?
     }
 
@@ -588,7 +621,10 @@ fn run(app: &AppHandle, shared: &Shared, dir: &Path) {
             engine = None;
             owocr_client = None;
         }
-        let chosen = choice(app);
+        let chosen = match &job.work {
+            Work::Lines { meiki: true, .. } => Choice::Meiki,
+            _ => choice(app),
+        };
         let result = match chosen {
             Choice::Owocr(port) => {
                 // The built-in engine is not used meanwhile: its memory goes.
@@ -697,6 +733,26 @@ fn fail_queue(app: &AppHandle, shared: &Shared, job: worker::Job, error: &str) {
 enum Read {
     Page(Option<MokuroPage>),
     Region(String),
+    Lines(Vec<crate::overlay_align::ScreenLine>),
+}
+
+/// A page's lines as the aligner wants them: each shares its box evenly.
+fn page_lines(page: &MokuroPage) -> Vec<crate::overlay_align::ScreenLine> {
+    page.blocks
+        .iter()
+        .flat_map(|block| block.lines.iter().zip(&block.lines_coords).map(move |(text, quad)| {
+            let xs = quad.iter().map(|p| p[0]);
+            let ys = quad.iter().map(|p| p[1]);
+            let bbox = [
+                xs.clone().fold(f64::INFINITY, f64::min),
+                ys.clone().fold(f64::INFINITY, f64::min),
+                xs.fold(f64::NEG_INFINITY, f64::max),
+                ys.fold(f64::NEG_INFINITY, f64::max),
+            ];
+            crate::overlay_align::ScreenLine::even(bbox, block.vertical, text)
+        }))
+        .filter(|line| line.bbox.iter().all(|v| v.is_finite()))
+        .collect()
 }
 
 /// The engine a job is read with.
@@ -767,7 +823,35 @@ fn crop_png(image: &image::DynamicImage, bbox: [f64; 4]) -> Option<Crop> {
     Some(Crop { png: png.into_inner(), size: (crop.width(), crop.height()), inside })
 }
 
+/// The text inside `bbox` of `image`, with whichever engine is loaded.
+fn read_box(recognizer: &mut Recognizer, image: &image::DynamicImage, bbox: [f64; 4]) -> Result<Read, ReadError> {
+    match recognizer {
+        Recognizer::Builtin(engine) => Ok(Read::Region(engine.recognize_box(image, bbox)?)),
+        Recognizer::Meiki(engine) => Ok(Read::Region(engine.recognize_box(image, bbox)?)),
+        Recognizer::Owocr(client) => {
+            let crop = crop_png(image, bbox).ok_or("bad-box")?;
+            let result = client.recognize(&crop.png, crop.size).map_err(ReadError::Owocr)?;
+            Ok(Read::Region(owocr::to_text(&result, crop.inside)))
+        }
+    }
+}
+
 fn read(app: &AppHandle, recognizer: &mut Recognizer, job: &worker::Job) -> Result<Read, ReadError> {
+    if let Work::Image { image, bbox, .. } = &job.work {
+        return read_box(recognizer, image, *bbox);
+    }
+    if let Work::Lines { image, .. } = &job.work {
+        return Ok(Read::Lines(match recognizer {
+            Recognizer::Meiki(engine) => engine.recognize_screen(image)?,
+            Recognizer::Builtin(engine) => page_lines(&engine.recognize_page(image, "")?),
+            Recognizer::Owocr(client) => {
+                let mut png = std::io::Cursor::new(Vec::new());
+                image.write_to(&mut png, image::ImageFormat::Png).map_err(other)?;
+                let result = client.recognize(png.get_ref(), (image.width(), image.height())).map_err(ReadError::Owocr)?;
+                page_lines(&owocr::to_page(&result, ""))
+            }
+        }));
+    }
     let state = app.state::<AppState>();
     if matches!(job.work, Work::Page) && state.db.manga_page_text_engine(&job.volume_id, job.page).map_err(other)?.is_some() {
         // Read already (or corrected by hand): nothing to redo.
@@ -800,25 +884,23 @@ fn read(app: &AppHandle, recognizer: &mut Recognizer, job: &worker::Job) -> Resu
             }
             Ok(Read::Page(Some(page)))
         }
-        Work::Region { bbox, .. } => match recognizer {
-            Recognizer::Builtin(engine) => Ok(Read::Region(engine.recognize_box(&image, *bbox)?)),
-            Recognizer::Meiki(engine) => Ok(Read::Region(engine.recognize_box(&image, *bbox)?)),
-            Recognizer::Owocr(client) => {
-                let crop = crop_png(&image, *bbox).ok_or("bad-box")?;
-                let result = client.recognize(&crop.png, crop.size).map_err(ReadError::Owocr)?;
-                Ok(Read::Region(owocr::to_text(&result, crop.inside)))
-            }
-        },
-        Work::Probe { .. } => Err(ReadError::Other("error".into())),
+        Work::Region { bbox, .. } => read_box(recognizer, &image, *bbox),
+        Work::Image { .. } | Work::Lines { .. } | Work::Probe { .. } => Err(ReadError::Other("error".into())),
     }
 }
 
 fn finish(app: &AppHandle, job: &worker::Job, result: Result<Read, String>) {
     match (&job.work, result) {
-        (Work::Region { reply, .. }, Ok(Read::Region(text))) => {
+        (Work::Region { reply, .. } | Work::Image { reply, .. }, Ok(Read::Region(text))) => {
             let _ = reply.send(Ok(text));
         }
-        (Work::Region { reply, .. }, Err(error)) => {
+        (Work::Lines { reply, .. }, Ok(Read::Lines(lines))) => {
+            let _ = reply.send(Ok(lines));
+        }
+        (Work::Lines { reply, .. }, Err(error)) => {
+            let _ = reply.send(Err(error));
+        }
+        (Work::Region { reply, .. } | Work::Image { reply, .. }, Err(error)) => {
             let _ = reply.send(Err(error));
         }
         (Work::Page, Ok(Read::Page(page))) => {

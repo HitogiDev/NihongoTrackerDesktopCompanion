@@ -1,0 +1,14 @@
+{
+  "title": "Quick Shot",
+  "hint": "Drag a box around the text · Esc to cancel",
+  "reading": "Reading…",
+  "read": "Sent to the texthooker",
+  "shortcut": "Quick Shot shortcut",
+  "shortcutHint": "Reads a box of the game window with OCR and sends it to the texthooker. Empty turns it off.",
+  "errors": {
+    "noWindow": "No game window to capture.",
+    "capture": "The game window could not be captured.",
+    "noOcr": "Install the OCR in Settings → Manga reader first, or start owocr.",
+    "empty": "No text found in that box."
+  }
+}

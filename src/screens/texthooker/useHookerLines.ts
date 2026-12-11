@@ -60,14 +60,23 @@ export function useHookerLines({ contentId, hasAutoSession, onTimerLoaded, onSwi
 
   useEffect(() => {
     let disposed = false;
-    const unlisten = listen<{ line: TextLine; totals: { lines: number; chars: number } }>(
+    const unlisten = listen<{
+      line: TextLine;
+      /** A line typed out in pieces: the stored line this one finishes, now gone. */
+      replaces?: string | null;
+      totals: { lines: number; chars: number };
+    }>(
       events.hookerLine,
       (event) => {
         if (disposed) return;
         if (event.payload.line.content_id !== contentId) return;
         callbacks.current.onLine();
-        setLines((prev) => prev.some((line) => line.id === event.payload.line.id)
-          ? prev : [...prev, event.payload.line]);
+        const replaces = event.payload.replaces;
+        setLines((prev) => {
+          const kept = replaces ? prev.filter((line) => line.id !== replaces) : prev;
+          return kept.some((line) => line.id === event.payload.line.id)
+            ? kept : [...kept, event.payload.line];
+        });
         setTotals((prev) =>
           prev
             ? {

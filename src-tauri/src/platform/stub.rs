@@ -20,10 +20,24 @@ pub fn idle_seconds() -> u64 {
 
 pub fn shield_ctrl(_armed: bool, _blocking: bool) {}
 
+pub fn watch_mouse_buttons(_mask: u8, _pid: u32) {}
+
 /// A child process with no window of its own. Nothing to do here: only
 /// Windows opens a console for a console program.
 pub fn hide_child_window(_command: &mut std::process::Command) {}
 
 pub fn steam_roots() -> Vec<std::path::PathBuf> {
     Vec::new()
+}
+
+pub fn process_identity(_pid: u32) -> Option<u64> {
+    None
+}
+
+pub fn suspend_process(_pid: u32) -> bool {
+    false
+}
+
+pub fn resume_process(_pid: u32) -> bool {
+    false
 }
