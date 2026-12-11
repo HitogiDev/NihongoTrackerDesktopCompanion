@@ -93,6 +93,14 @@ pub fn shared_env(environ: &[String]) -> Vec<(String, String)> {
             if key == "WINEDEBUG" {
                 return None;
             }
+            // The wineserver socket Wine hands a process it starts from
+            // another (a launcher, Proton's steam.exe): a file descriptor of
+            // the game's, not ours. Inherited, the helper's Wine dies with
+            // "Bad server socket"; without it, it finds the wineserver
+            // through the prefix like any new Wine program.
+            if key == "WINESERVERSOCKET" {
+                return None;
+            }
             Some((key.to_string(), value.to_string()))
         })
         .collect()
@@ -228,6 +236,15 @@ mod tests {
         contained.same_mounts = false;
         assert_eq!(target(&contained, None, none).unwrap_err(), "wine-container");
         assert_eq!(target(&proton_game(), None, none).unwrap_err(), "wine-no-launcher");
+    }
+
+    #[test]
+    fn the_games_own_wineserver_socket_is_not_passed_on() {
+        // As /proc shows a game started by another Wine process (Wine 9).
+        let environ = split_nul(b"WINEPREFIX=/home/u/pfx\0WINELOADER=/usr/lib/wine/wine\0WINESERVERSOCKET=12\0WINEFSYNC=1\0");
+        let env = shared_env(&environ);
+        assert!(env.iter().all(|(key, _)| key != "WINESERVERSOCKET"));
+        assert!(env.iter().any(|(key, _)| key == "WINEPREFIX"));
     }
 
     #[test]
