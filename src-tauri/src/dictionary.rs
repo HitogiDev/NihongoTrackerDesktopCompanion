@@ -369,8 +369,24 @@ fn read_manifests(root: &Path) -> Vec<PersistedDictionary> {
     dictionaries
 }
 
+/// Hoshidicts marks a converted dictionary with `.hoshidicts_<format>`. The
+/// format goes up with the engine (5 since November 2026) and the engine still
+/// reads older ones, so any version counts.
+fn is_engine_directory(path: &Path) -> bool {
+    fs::read_dir(path).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.path().is_file()
+                && entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.strip_prefix(".hoshidicts_"))
+                    .is_some_and(|version| !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()))
+        })
+    })
+}
+
 fn find_engine_directory(root: &Path) -> Result<PathBuf, String> {
-    if root.join(".hoshidicts_3").is_file() || root.join(".hoshidicts_4").is_file() {
+    if is_engine_directory(root) {
         return Ok(root.to_path_buf());
     }
     for entry in fs::read_dir(root)
