@@ -17,6 +17,8 @@ pub struct WineGame {
     /// The game's Wine environment (`WINE*`, Proton's, a filtered library path).
     pub env: Vec<(String, String)>,
     pub prefix: PathBuf,
+    /// A 32-bit prefix (`#arch=win32`): only the 32-bit `wine` runs in it.
+    pub win32: bool,
     /// The game's executable as Windows names it (`C:\Games\x\game.exe`).
     pub windows_path: String,
     /// The same file on this disk, to read its architecture.
@@ -119,7 +121,8 @@ pub fn prefix(env: &[(String, String)], home: Option<&Path>) -> Option<PathBuf> 
     home.map(|home| home.join(".wine"))
 }
 
-/// A 32-bit prefix (`#arch=win32` in `system.reg`) has no 64-bit Wine.
+/// A 32-bit prefix (`#arch=win32` in `system.reg`) has no 64-bit Wine:
+/// `wine64` refuses it ("is a 32-bit installation").
 pub fn prefix_is_32_bit(system_reg: &str) -> bool {
     system_reg.lines().take(10).any(|line| line.trim().eq_ignore_ascii_case("#arch=win32"))
 }
@@ -164,12 +167,13 @@ pub fn image_name(windows_path: &str) -> String {
 
 /// The Wine game behind a process, or why the hook can't reach it: an error
 /// code the UI translates (`not-wine`, `wine-flatpak`, `wine-container`,
-/// `wine-no-exe`, `wine-no-launcher`). `exists` checks the disk (a parameter so
-/// the tests need none).
+/// `wine-no-exe`, `wine-no-launcher`). `exists` checks the disk and `head`
+/// reads the start of a file (parameters so the tests need neither).
 pub fn target(
     info: &crate::platform::ProcessInfo,
     home: Option<&Path>,
     exists: impl Fn(&Path) -> bool,
+    head: impl Fn(&Path) -> Option<String>,
 ) -> Result<WineGame, &'static str> {
     let loader = info.exe.as_deref().ok_or("not-wine")?;
     let loader_name = loader.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
@@ -183,7 +187,12 @@ pub fn target(
     let prefix = prefix(&env, home).ok_or("wine-no-exe")?;
     // Inside a container (Proton's Steam runtime) the paths are the
     // container's: usable only when they are the same out here.
-    let launchers: Vec<PathBuf> = launcher_candidates(loader).into_iter().filter(|path| exists(path)).collect();
+    let win32 = head(&prefix.join("system.reg")).is_some_and(|text| prefix_is_32_bit(&text));
+    let launchers: Vec<PathBuf> = launcher_candidates(loader)
+        .into_iter()
+        .filter(|path| !(win32 && is_64_bit_launcher(path)))
+        .filter(|path| exists(path))
+        .collect();
     if !info.same_mounts && (launchers.is_empty() || !exists(&prefix)) {
         return Err("wine-container");
     }
@@ -192,7 +201,13 @@ pub fn target(
     }
     let windows_path = windows_executable(&info.cmdline).ok_or("wine-no-exe")?;
     let unix_path = unix_path(&prefix, &windows_path).filter(|path| exists(path));
-    Ok(WineGame { launchers, env, prefix, windows_path, unix_path })
+    Ok(WineGame { launchers, env, prefix, win32, windows_path, unix_path })
+}
+
+/// `wine64` (Wine before 9's WoW64, and Proton) runs nothing in a 32-bit
+/// prefix; `wine` starts either kind of program.
+fn is_64_bit_launcher(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("wine64"))
 }
 
 #[cfg(test)]
@@ -216,7 +231,7 @@ mod tests {
             let path = path.to_string_lossy().replace('\\', "/");
             path == "/s/Proton/files/bin/wine" || path.ends_with("novel.exe")
         };
-        let game = target(&proton_game(), Some(Path::new("/home/u")), on_disk).unwrap();
+        let game = target(&proton_game(), Some(Path::new("/home/u")), on_disk, |_| None).unwrap();
         assert_eq!(game.launchers, vec![PathBuf::from("/s/Proton/files/bin/wine")]);
         assert_eq!(game.prefix, Path::new("/s/compatdata/42").join("pfx"));
         assert_eq!(image_name(&game.windows_path), "novel.exe");
@@ -228,14 +243,14 @@ mod tests {
         let none = |_: &Path| false;
         let mut native = proton_game();
         native.exe = Some(PathBuf::from("/usr/bin/firefox"));
-        assert_eq!(target(&native, None, none).unwrap_err(), "not-wine");
+        assert_eq!(target(&native, None, none, |_| None).unwrap_err(), "not-wine");
         let mut flatpak = proton_game();
         flatpak.flatpak = true;
-        assert_eq!(target(&flatpak, None, none).unwrap_err(), "wine-flatpak");
+        assert_eq!(target(&flatpak, None, none, |_| None).unwrap_err(), "wine-flatpak");
         let mut contained = proton_game();
         contained.same_mounts = false;
-        assert_eq!(target(&contained, None, none).unwrap_err(), "wine-container");
-        assert_eq!(target(&proton_game(), None, none).unwrap_err(), "wine-no-launcher");
+        assert_eq!(target(&contained, None, none, |_| None).unwrap_err(), "wine-container");
+        assert_eq!(target(&proton_game(), None, none, |_| None).unwrap_err(), "wine-no-launcher");
     }
 
     #[test]
@@ -291,6 +306,28 @@ mod tests {
     fn a_32_bit_prefix_is_recognised() {
         assert!(prefix_is_32_bit("WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win32\n"));
         assert!(!prefix_is_32_bit("WINE REGISTRY Version 2\n#arch=win64\n"));
+    }
+
+    #[test]
+    fn a_32_bit_prefix_is_reached_through_the_32_bit_wine() {
+        let mut game = proton_game();
+        game.exe = Some(PathBuf::from("/usr/lib/wine/wine"));
+        game.environ = split_nul(b"WINEPREFIX=/home/u/pfx32\0");
+        let on_disk = |path: &Path| path.starts_with("/usr") || path.to_string_lossy().ends_with("novel.exe");
+        let reg = |path: &Path| {
+            (path == Path::new("/home/u/pfx32/system.reg")).then(|| "WINE REGISTRY Version 2\n#arch=win32\n".to_string())
+        };
+        let found = target(&game, None, on_disk, reg).unwrap();
+        assert!(found.win32);
+        assert_eq!(found.launchers, vec![PathBuf::from("/usr/lib/wine/wine"), PathBuf::from("/usr/bin/wine")]);
+        // A 64-bit prefix keeps every launcher.
+        let found = target(&game, None, on_disk, |_| Some("#arch=win64\n".into())).unwrap();
+        assert!(!found.win32);
+        assert!(found.launchers.contains(&PathBuf::from("/usr/lib/wine/wine64")));
+        // Only wine64 next to the loader: nothing can start the helper.
+        let only64 = |path: &Path| path.to_string_lossy().contains("wine64") || path.to_string_lossy().ends_with("novel.exe");
+        game.exe = Some(PathBuf::from("/opt/w/bin/wine64-preloader"));
+        assert_eq!(target(&game, None, only64, reg).unwrap_err(), "wine-no-launcher");
     }
 
     #[test]
